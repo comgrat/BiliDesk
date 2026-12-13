@@ -258,7 +258,8 @@ public partial class MainWindow : Window
             _vm.GoBackCommand.Execute(null);
         }
         else if (Keyboard.Modifiers == ModifierKeys.None &&
-                 _vm.ActiveSection is "player" or "liveplayer" &&
+                 (_vm.ActiveSection is "player" or "liveplayer" ||
+                  (_vm.ShowNowPlayingBar && e.Key is Key.P or Key.F)) &&
                  e.OriginalSource is not (TextBoxBase or PasswordBox or ComboBox or Slider or System.Windows.Interop.HwndHost))
         {
             // WPF owns keyboard focus after selecting a part. WebView2 handles

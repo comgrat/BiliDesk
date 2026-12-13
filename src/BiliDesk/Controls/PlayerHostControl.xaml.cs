@@ -191,6 +191,9 @@ public partial class PlayerHostControl : UserControl
     public void StopPlayback()
     {
         CurrentPlaybackSeconds = 0;
+        // A quick return and close can precede WebView2's ready event.
+        // Never replay a queued load once its preview has been dismissed.
+        _pendingMessages.Clear();
         if (_isReady && WebPlayer.CoreWebView2 is not null)
         {
             SendMessage(new { type = "stop" });

@@ -518,7 +518,7 @@ public partial class MainViewModel : ObservableObject
 
         ExitWindowModesForNavigation();
 
-        if (ActiveSection != "space")
+        if (ActiveSection != "space" && ActiveSection is not ("player" or "liveplayer"))
         {
             _navBackStack.Push(ActiveSection);
             CanGoBack = _navBackStack.Count > 0;

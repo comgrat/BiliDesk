@@ -15,5 +15,5 @@ foreach ($name in @('BiliDesk.exe', 'Assets/Player/player.html', 'Assets/Player/
 New-Item -ItemType Directory -Path dist -Force | Out-Null
 Compress-Archive -LiteralPath $folder -DestinationPath $zip -CompressionLevel Optimal -Force
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-Set-Content -LiteralPath "$zip.sha256" -Value "$hash  BiliDesk-win-x64-Portable.zip" -Encoding ascii
+Set-Content -LiteralPath "$zip.sha256" -Value "$hash  BiliDesk-win-x64-Portable.zip`n" -Encoding ascii -NoNewline
 Write-Output "$zip $hash"
