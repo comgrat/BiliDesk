@@ -21,6 +21,7 @@ public sealed class LocalMediaServer : IDisposable
 
     public int Port { get; }
     public string BaseUrl => $"http://127.0.0.1:{Port}";
+    public string? DesktopToken { get; init; }
 
     public Func<string, Dictionary<string, string>, Task<(bool Ok, string Message)>>? AuthCallbackHandler { get; set; }
     public Func<bool>? IsWaitingForAuthProvider { get; set; }
@@ -95,6 +96,15 @@ public sealed class LocalMediaServer : IDisposable
 
         try
         {
+            // The standalone desktop shell authorizes its private asset and media requests.
+            if (DesktopToken is not null && !path.StartsWith("/auth/", StringComparison.OrdinalIgnoreCase)
+                && req.Headers["X-BiliDesk"] != DesktopToken)
+            {
+                resp.StatusCode = 403;
+                resp.Close();
+                return;
+            }
+
             // CORS headers for localhost player & companion browser extension
             var origin = req.Headers["Origin"];
             if (!string.IsNullOrEmpty(origin) && IsAllowedOrigin(origin))
@@ -177,7 +187,7 @@ public sealed class LocalMediaServer : IDisposable
     private async Task HandleStaticPlayerAssetAsync(string path, HttpListenerResponse resp, CancellationToken ct)
     {
         var relative = path["/player/".Length..].Replace('/', Path.DirectorySeparatorChar);
-        if (relative.Contains(".."))
+        if (relative.Contains("..") || Path.IsPathRooted(relative))
         {
             resp.StatusCode = 403;
             resp.Close();

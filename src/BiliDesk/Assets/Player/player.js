@@ -70,6 +70,8 @@
   function postToHost(type, payload = {}) {
     if (window.chrome && window.chrome.webview) {
       window.chrome.webview.postMessage({ type, ...payload });
+    } else if (window.parent !== window) {
+      window.parent.postMessage({ type, ...payload }, location.origin);
     }
   }
 
@@ -1914,9 +1916,11 @@
     }
   });
 
-  // Receive messages from WPF host
-  if (window.chrome && window.chrome.webview) {
-    window.chrome.webview.addEventListener("message", (event) => {
+  // WebView2 on Windows, same-origin parent on Linux.
+  const host = window.chrome?.webview;
+  if (host || window.parent !== window) {
+    (host || window).addEventListener("message", (event) => {
+      if (!host && (event.source !== window.parent || event.origin !== location.origin)) return;
       const msg = event.data;
       if (!msg || !msg.type) return;
       switch (msg.type) {

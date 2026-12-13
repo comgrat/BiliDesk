@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>BiliDesk</title>
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="watch.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <!-- Same vector paths as BiliDesk/Styles/Icons.xaml -->
+  <svg hidden aria-hidden="true" width="0" height="0">
+    <symbol id="iPlay" viewBox="0 0 24 24"><path d="M8,5.14V19.14L19,12.14L8,5.14Z"/></symbol>
+    <symbol id="iPause" viewBox="0 0 24 24"><path d="M6,19H10V5H6V19M14,5V19H18V5H14Z"/></symbol>
+    <symbol id="iHome" viewBox="0 0 24 24"><path d="M10,20V14H14V20H19V12H22L12,3L2,12H5V20H10Z"/></symbol>
+    <symbol id="iDynamic" viewBox="0 0 24 24"><path d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4M12,7A5,5 0 0,0 7,12A5,5 0 0,0 12,17A5,5 0 0,0 17,12A5,5 0 0,0 12,7M12,9.5A2.5,2.5 0 0,1 14.5,12A2.5,2.5 0 0,1 12,14.5A2.5,2.5 0 0,1 9.5,12A2.5,2.5 0 0,1 12,9.5Z"/></symbol>
+    <symbol id="iLive" viewBox="0 0 24 24"><path d="M12,10A2,2 0 0,0 10,12A2,2 0 0,0 12,14A2,2 0 0,0 14,12A2,2 0 0,0 12,10M16.24,7.76L14.83,9.17C15.55,9.9 16,10.9 16,12C16,13.1 15.55,14.1 14.83,14.83L16.24,16.24C17.33,15.16 18,13.66 18,12C18,10.34 17.33,8.84 16.24,7.76M7.76,7.76C6.67,8.84 6,10.34 6,12C6,13.66 6.67,15.16 7.76,16.24L9.17,14.83C8.45,14.1 8,13.1 8,12C8,10.9 8.45,9.9 9.17,9.17L7.76,7.76M19.07,4.93L17.66,6.34C19.1,7.79 20,9.79 20,12C20,14.21 19.1,16.21 17.66,17.66L19.07,19.07C20.88,17.26 22,14.76 22,12C22,9.24 20.88,6.74 19.07,4.93M4.93,4.93C3.12,6.74 2,9.24 2,12C2,14.76 3.12,17.26 4.93,19.07L6.34,17.66C4.9,16.21 4,14.21 4,12C4,9.79 4.9,7.79 6.34,6.34L4.93,4.93Z"/></symbol>
+    <symbol id="iBangumi" viewBox="0 0 24 24"><path d="M8.16,3L6.75,4.41L9.34,7H4C2.89,7 2,7.89 2,9V19C2,20.11 2.89,21 4,21H20C21.11,21 22,20.11 22,19V9C22,7.89 21.11,7 20,7H14.66L17.25,4.41L15.84,3L12,6.84L8.16,3M4,9H20V19H4V9M9.5,11V17L15,14L9.5,11Z"/></symbol>
+    <symbol id="iClock" viewBox="0 0 24 24"><path d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4M11,7V13L16.2,16.1L17,14.9L12.5,12.2V7H11Z"/></symbol>
+    <symbol id="iHistory" viewBox="0 0 24 24"><path d="M13,3A9,9 0 0,0 4,12H1L4.89,15.89L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3M12,8V13L16.28,15.54L17,14.33L13.5,12.25V8H12Z"/></symbol>
+    <symbol id="iStar" viewBox="0 0 24 24"><path d="M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z"/></symbol>
+    <symbol id="iSettings" viewBox="0 0 24 24"><path d="M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15.5,12A3.5,3.5 0 0,1 12,15.5M19.43,12.97C19.47,12.65 19.5,12.33 19.5,12C19.5,11.67 19.47,11.34 19.43,11L21.54,9.37C21.73,9.22 21.78,8.95 21.66,8.73L19.66,5.27C19.54,5.05 19.27,4.96 19.05,5.05L16.56,6.05C16.04,5.66 15.5,5.32 14.87,5.07L14.5,2.42C14.46,2.18 14.25,2 14,2H10C9.75,2 9.54,2.18 9.5,2.42L9.13,5.07C8.5,5.32 7.96,5.66 7.44,6.05L4.95,5.05C4.73,4.96 4.46,5.05 4.34,5.27L2.34,8.73C2.21,8.95 2.27,9.22 2.46,9.37L4.57,11C4.53,11.34 4.5,11.67 4.5,12C4.5,12.33 4.53,12.65 4.57,12.97L2.46,14.63C2.27,14.78 2.21,15.05 2.34,15.27L4.34,18.73C4.46,18.95 4.73,19.03 4.95,18.95L7.44,17.94C7.96,18.34 8.5,18.68 9.13,18.93L9.5,21.58C9.54,21.82 9.75,22 10,22H14C14.25,22 14.46,21.82 14.5,21.58L14.87,18.93C15.5,18.67 16.04,18.34 16.56,17.94L19.05,18.95C19.27,19.03 19.54,18.95 19.66,18.73L21.66,15.27C21.78,15.05 21.73,14.78 21.54,14.63L19.43,12.97Z"/></symbol>
+    <symbol id="iTheme" viewBox="0 0 24 24"><path d="M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4V20A8,8 0 0,1 12,4Z"/></symbol>
+    <symbol id="iUser" viewBox="0 0 24 24"><path d="M12,4A4,4 0 0,1 16,8A4,4 0 0,1 12,12A4,4 0 0,1 8,8A4,4 0 0,1 12,4M12,14C16.42,14 20,15.79 20,18V20H4V18C4,15.79 7.58,14 12,14Z"/></symbol>
+    <symbol id="iLogout" viewBox="0 0 24 24"><path d="M16,17V14H9V10H16V7L21,12L16,17M14,2A2,2 0 0,1 16,4V6H14V4H5V20H14V18H16V20A2,2 0 0,1 14,22H5A2,2 0 0,1 3,20V4A2,2 0 0,1 5,2H14Z"/></symbol>
+    <symbol id="iMenu" viewBox="0 0 24 24"><path d="M3,6H21V8H3V6M3,11H21V13H3V11M3,16H21V18H3V16Z"/></symbol>
+    <symbol id="iBack" viewBox="0 0 24 24"><path d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z"/></symbol>
+    <symbol id="iSearch" viewBox="0 0 24 24"><path d="M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z"/></symbol>
+    <symbol id="iRefresh" viewBox="0 0 24 24"><path d="M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z"/></symbol>
+    <symbol id="iMiniPlayer" viewBox="0 0 24 24"><path d="M19,11H11V17H19V11M23,19V5C23,3.88 22.1,3 21,3H3A2,2 0 0,0 1,5V19A2,2 0 0,0 3,21H21A2,2 0 0,0 23,19M21,19H3V5H21V19Z"/></symbol>
+    <symbol id="iExpand" viewBox="0 0 24 24"><path d="M10,21V19H6.41L10.91,14.5L9.5,13.09L5,17.59V14H3V21H10M14.5,10.91L19,6.41V10H21V3H14V5H17.59L13.09,9.5L14.5,10.91Z"/></symbol>
+    <symbol id="iWinMinimize" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M0,5 H10"/></symbol>
+    <symbol id="iWinMaximize" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M0.5,0.5 H9.5 V9.5 H0.5 Z"/></symbol>
+    <symbol id="iWinClose" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M1,1 L9,9 M9,1 L1,9"/></symbol>
+  </svg>
+
+  <aside id="sidebar">
+    <div class="brand">
+      <span><svg><use href="#iPlay"/></svg></span>
+      <div class="wide">BiliDesk<small>THEATER CLIENT</small></div>
+    </div>
+    <nav aria-label="主导航">
+      <button data-page="home" title="首页推荐"><svg><use href="#iHome"/></svg><span class="wide">首页推荐</span></button>
+      <button data-page="dynamic" title="关注动态"><svg><use href="#iDynamic"/></svg><span class="wide">关注动态</span></button>
+      <button data-page="live" title="正在直播"><svg><use href="#iLive"/></svg><span class="wide">正在直播</span></button>
+      <button data-page="bangumi" title="追番追剧"><svg><use href="#iBangumi"/></svg><span class="wide">追番追剧</span></button>
+      <hr>
+      <button data-page="watchlater" title="稍后再看"><svg><use href="#iClock"/></svg><span class="wide">稍后再看</span></button>
+      <button data-page="history" title="观看历史"><svg><use href="#iHistory"/></svg><span class="wide">观看历史</span></button>
+      <button data-page="favorites" title="我的收藏"><svg><use href="#iStar"/></svg><span class="wide">我的收藏</span></button>
+    </nav>
+
+    <div class="accountBox">
+      <button id="account">
+        <span id="avatar"><svg><use href="#iUser"/></svg></span>
+        <span class="wide"><strong id="name">点击登录 B 站</strong><small id="level">扫码或网页登录</small></span>
+      </button>
+      <button id="logout" class="icon wide" title="退出登录" hidden><svg><use href="#iLogout"/></svg></button>
+    </div>
+    <div class="utility">
+      <button data-page="settings" title="偏好设置"><svg><use href="#iSettings"/></svg><span class="wide">偏好设置</span></button>
+      <button class="icon wide" id="theme" title="切换主题（深色 / 浅色 / 跟随系统）"><svg><use href="#iTheme"/></svg></button>
+    </div>
+  </aside>
+
+  <main>
+    <header id="caption">
+      <button class="icon" id="collapse" title="折叠 / 展开导航栏"><svg><use href="#iMenu"/></svg></button>
+      <button class="icon" id="back" title="返回上一页（Alt + ←）" disabled><svg><use href="#iBack"/></svg></button>
+      <form id="search" role="search">
+        <button class="icon" title="搜索"><svg><use href="#iSearch"/></svg></button>
+        <input id="searchInput" type="search" autocomplete="off" maxlength="1000" aria-label="搜索视频或打开链接" placeholder="搜索视频，或粘贴 BV / ss / ep / 直播间链接秒开…">
+        <kbd>Ctrl+K</kbd>
+      </form>
+      <div class="windowButtons">
+        <button data-window="minimize" title="最小化"><svg><use href="#iWinMinimize"/></svg></button>
+        <button data-window="maximize" title="最大化 / 还原"><svg><use href="#iWinMaximize"/></svg></button>
+        <button data-window="close" title="关闭"><svg><use href="#iWinClose"/></svg></button>
+      </div>
+    </header>
+    <div id="miniBar">
+      <span id="miniTitle"></span>
+      <button data-window="restore">返回主窗</button>
+      <button class="icon" data-window="close" title="关闭"><svg><use href="#iWinClose"/></svg></button>
+    </div>
+    <section id="browse">
+      <div id="toolbar"></div>
+      <div id="viewport">
+        <div id="profile"></div>
+        <div id="grid"></div>
+        <div id="status" role="status"></div>
+      </div>
+    </section>
+    <section id="preferences" hidden>
+      <h1>偏好设置</h1>
+      <section>
+        <h2>外观主题</h2>
+        <div class="themes">
+          <label><input type="radio" name="theme" value="0"> 极简深色剧场风</label>
+          <label><input type="radio" name="theme" value="1"> 清爽浅色风</label>
+          <label><input type="radio" name="theme" value="2"> 跟随系统</label>
+        </div>
+      </section>
+      <section>
+        <h2>播放与弹幕默认偏好</h2>
+        <label>首选清晰度
+          <select id="preferredQuality">
+            <option value="120">4K 超清（需大会员）</option>
+            <option value="116">1080P 60 帧（需大会员）</option>
+            <option value="112">1080P+ 高码率（需大会员）</option>
+            <option value="80">1080P 高清</option>
+            <option value="64">720P 高清</option>
+            <option value="32">480P 清晰</option>
+          </select>
+        </label>
+        <label><input id="danmakuEnabled" type="checkbox"> 默认开启 60fps Canvas 弹幕</label>
+        <label>弹幕透明度<input id="danmakuOpacity" type="range" min="0.2" max="1" step="0.05"><output for="danmakuOpacity"></output></label>
+        <label>弹幕字号缩放<input id="danmakuScale" type="range" min="0.7" max="1.4" step="0.1"><output for="danmakuScale"></output></label>
+      </section>
+      <section>
+        <h2>屏蔽词与屏蔽 UP 主</h2>
+        <p>从首页隐藏标题包含屏蔽词或指定 UP 主发布的视频。名单只保存在本机。</p>
+        <form id="blockedKeywords"><input aria-label="屏蔽词" maxlength="100" required placeholder="输入关键词"><button>＋ 添加屏蔽词</button></form>
+        <div class="tags"></div>
+        <form id="blockedAuthors"><input aria-label="屏蔽 UP 主" maxlength="100" required placeholder="输入 UP 主全名"><button>＋ 添加屏蔽 UP 主</button></form>
+        <div class="tags"></div>
+      </section>
+      <section>
+        <h2>配套扩展与本地数据</h2>
+        <p>在 Chrome 或 Edge 的扩展管理页启用开发者模式，点击“加载已解压的扩展程序”，选择配套扩展目录。</p>
+        <button data-window="openExtension">打开配套扩展目录</button>
+        <button data-window="openData">打开配置目录</button>
+      </section>
+    </section>
+    <section id="player" hidden></section>
+    <div id="dock" hidden>
+      <button id="track"><img id="trackCover" alt=""><span><strong id="trackTitle"></strong><small id="trackSubtitle"></small></span></button>
+      <button class="primary icon" id="playPause" title="暂停 / 继续播放"><svg><use href="#iPause"/></svg></button>
+      <button id="return"><svg><use href="#iExpand"/></svg>回到画面</button>
+      <button id="mini"><svg><use href="#iMiniPlayer"/></svg>小窗</button>
+      <button id="stop" class="icon" title="停止播放"><svg><use href="#iWinClose"/></svg></button>
+    </div>
+    <div id="toast" role="status" hidden></div>
+  </main>
+  <div id="menu" popover="auto"></div>
+  <dialog id="login" aria-labelledby="loginTitle">
+    <header>
+      <h2 id="loginTitle">登录 B 站账号</h2>
+      <button id="closeLogin" class="icon" title="关闭"><svg><use href="#iWinClose"/></svg></button>
+    </header>
+    <div class="loginOptions">
+      <section>
+        <h3>扫码登录</h3>
+        <button id="refreshQr" title="刷新二维码">正在加载…</button>
+        <p id="qrStatus" role="status"></p>
+      </section>
+      <section>
+        <h3>官方网页登录</h3>
+        <p>使用 B 站官方登录窗，通过手机验证码或密码登录。登录成功后窗口会自动关闭。</p>
+        <button id="webLogin" class="primary">打开 B 站官方登录窗</button>
+        <p id="persistence"></p>
+      </section>
+    </div>
+    <details>
+      <summary>高级登录方式 · 手动导入 Cookie 或使用浏览器扩展</summary>
+      <form id="importCookie">
+        <input type="password" autocomplete="off" aria-label="Cookie" placeholder="含 SESSDATA 和 bili_jct 的 Cookie" required>
+        <button>导入 Cookie</button>
+      </form>
+      <button id="extension">通过外部浏览器扩展同步</button>
+      <button data-window="openExtension">打开扩展目录</button>
+    </details>
+    <p id="loginNotice" role="status"></p>
+  </dialog>
+</body>
+</html>

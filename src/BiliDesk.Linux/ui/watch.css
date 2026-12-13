@@ -1,0 +1,149 @@
+/* The frame remains in place across theater, fullscreen and floating modes. */
+#player {
+  container: player / inline-size;
+  --watch-width: clamp(280px, 31cqw, 364px);
+  --watch-gutter: clamp(10px, 1.4cqw, 20px);
+}
+#player .watch-layout { display: flex; height: 100%; overflow: hidden }
+#player .watch-main, #player .watch-side {
+  display: flex; flex-direction: column; background: var(--sidebar); min-width: 0; min-height: 0;
+}
+#player .watch-main { flex: 1; container: cinema / inline-size }
+#player .watch-side { flex: 0 0 var(--watch-width); border-left: 1px solid var(--line) }
+#player .watch-stage { position: relative; flex: 1; min-height: 0; background: #050608 }
+#player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
+:is(.mini,.fullscreen) #player :is(.watch-side,.watch-info,.watch-main > .watch-form) { display: none }
+#player .watch-status {
+  position: absolute; top: 16px; left: 50%; transform: translateX(-50%); width: max-content;
+  max-width: 94%; overflow-wrap: anywhere; border: 1px solid #343b50; border-radius: 10px;
+  background: #181b24ec; padding: 8px 14px; color: #f3f5fa;
+}
+#player .watch-status:empty, #player .watch-preview:empty { display: none }
+#player .watch-status button { margin-left: 10px }
+#player small { font-size: 11.5px; color: var(--secondary); font-weight: 400 }
+#player button { font-size: 12px; padding: 6px 9px; gap: 4px; flex-shrink: 0 }
+#player button:is([aria-pressed=true],.selected):not(.primary) { background: var(--soft); border-color: transparent; color: var(--accent) }
+#player button:focus-visible { outline-offset: -2px }
+#player svg { width: 15px; height: 15px; fill: currentColor; flex-shrink: 0 }
+#player .watch-ellipsis { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+#player .watch-avatar {
+  width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; background: var(--hover); object-fit: cover;
+}
+#player .watch-form {
+  display: flex; align-items: center; flex-shrink: 0; gap: 8px; padding: 10px 12px; margin: 0;
+  background: var(--surface); color: var(--secondary); font-size: 12px; border-top: 1px solid var(--line);
+}
+#player .watch-main > .watch-form { padding: 8px var(--watch-gutter) }
+#player .watch-form input { padding: 6px 9px; flex: 1; font-size: 12.5px; color: var(--text) }
+#player .watch-form button { padding: 7px 13px }
+#player .watch-info { max-height: 40%; overflow-y: auto; padding: 12px var(--watch-gutter); border-top: 1px solid var(--line) }
+#player .watch-info:empty { display: none }
+#player :is(.watch-head,.watch-byline,.watch-tools,.watch-picker) { display: flex; align-items: center; gap: 6px }
+#player .watch-head { gap: 14px }
+#player .watch-details { flex: 1; min-width: 0 }
+#player .watch-title { font-size: 16.5px; line-height: 1.4; font-weight: 600; margin-bottom: 7px }
+#player .watch-owner { max-width: 55%; padding: 0; gap: 7px; border: none; background: transparent; font-size: 13px; font-weight: 600 }
+#player .watch-owner:enabled:hover { color: var(--accent) }
+#player .watch-owner:disabled { opacity: 1 }
+#player [data-action=follow] { color: var(--accent); padding: 3px 8px; font-size: 11.5px; margin-right: 4px }
+#player [data-action=follow][aria-pressed=true] { color: var(--secondary); background: var(--surface) }
+#player [data-action=like] svg { color: var(--accent) }
+#player [data-action=coin] svg { color: var(--cyan) }
+#player [data-action=favorite] svg { color: #fbbf24 }
+#player :is(.watch-picker,.watch-description) {
+  border-radius: 10px; margin-top: 10px; background: var(--surface); padding: 12px; overflow-wrap: anywhere;
+}
+#player .watch-picker { border: 1px solid var(--accent); gap: 12px; flex-wrap: wrap; background: var(--raised) }
+#player .watch-picker label { display: inline-flex; align-items: center; cursor: pointer }
+#player .watch-description p { margin: 0 0 10px; white-space: pre-line; user-select: text }
+#player .watch-description button { background: var(--input) }
+#player .watch-description button:hover { background: var(--hover) }
+
+/* Tabs and media lists */
+#player :is(.watch-tabs,.watch-chat-head) {
+  display: flex; flex-shrink: 0; align-items: center; gap: 4px; padding: 10px 12px; border-bottom: 1px solid var(--line);
+}
+#player .watch-tabs button {
+  flex: 1 0 auto; font-size: 12.5px; padding: 7px 4px; background: transparent; color: var(--secondary); border: none;
+}
+#player .watch-tabs button:hover { color: var(--text); background: var(--hover) }
+#player :is(.watch-panel,.watch-chat,.watch-comment-feed) {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 12px; scrollbar-width: thin; overflow-wrap: anywhere;
+}
+#player .watch-danmaku > small { display: block; margin: 0 0 8px 5px }
+#player :is(.watch-part,.watch-dm,.watch-related-entry) {
+  width: 100%; text-align: left; gap: 8px; justify-content: start; margin-bottom: 7px; padding: 10px; font-weight: 400;
+}
+#player .watch-part > .watch-ellipsis { flex: 1 }
+#player .watch-dm { border: 0; background: transparent; margin: 0; padding: 6px 5px }
+#player .watch-dm small { min-width: 42px; font-variant-numeric: tabular-nums }
+#player .watch-related-entry { padding: 7px; background: transparent; border-color: transparent }
+#player .watch-thumb { position: relative; flex-shrink: 0; width: 38%; aspect-ratio: 16/9; border-radius: 7px; overflow: hidden }
+#player .watch-thumb img { width: 100%; height: 100%; object-fit: cover; background: var(--hover) }
+#player .watch-thumb small { position: absolute; bottom: 4px; right: 4px; background: #000a; border-radius: 4px; padding: 1px 4px; color: #fff }
+#player .watch-related-entry > span:last-child { min-width: 0 }
+#player .watch-related-entry strong {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-weight: 500; line-height: 1.5; margin-bottom: 5px; overflow-wrap: anywhere;
+}
+
+/* Discussion and chat */
+#player .watch-comments { padding: 0; overflow: hidden }
+#player :is(.watch-discussion,.watch-thread,.watch-thread-list) { display: flex; flex-direction: column; height: 100%; min-height: 0 }
+#player .watch-thread-list > .watch-fields { border-bottom: 1px solid var(--line) }
+#player .watch-fields .watch-form { border-top: none; background: transparent }
+#player .watch-order { display: flex; gap: 5px; padding: 10px 12px 0 }
+#player .watch-order button, #player .watch-back { border: none; color: var(--secondary); background: transparent; padding: 5px 9px }
+#player .watch-back { justify-content: start; font-weight: 600; padding: 12px 15px }
+#player .watch-reply-target {
+  display: flex; justify-content: space-between; align-items: center; padding: 8px 12px 0; font-size: 12px; color: var(--accent);
+}
+#player .watch-comment-body { border-bottom: 1px solid var(--line); padding: 12px 1px }
+#player .watch-comment-feed > .watch-comment-body { margin-bottom: 14px }
+#player .watch-replies > .watch-comment-body:first-child { padding-top: 0 }
+#player .watch-author-line, #player .watch-comment-actions { display: flex; align-items: center; gap: 8px }
+#player .watch-author-line img { width: 30px; height: 30px }
+#player .watch-comment-by { min-width: 0; display: flex; flex-direction: column; align-items: start }
+#player .watch-comment-by small { font-size: 10.5px }
+#player :is(.watch-comment-body,.watch-reply-target) button {
+  border: 0; background: transparent; color: var(--secondary); padding: 3px 5px; font-size: 11.5px;
+}
+#player .watch-comment-body .watch-author { color: var(--text); font-weight: 600; padding: 0; font-size: 12px; overflow-wrap: anywhere }
+#player .watch-comment-body .watch-author:hover { color: var(--accent) }
+#player .watch-comment-body p { white-space: pre-wrap; margin: 7px 0; line-height: 1.6; user-select: text }
+#player .watch-preview { background: var(--surface); margin-top: 6px; border-radius: 8px; padding: 8px 10px; font-size: 12px; user-select: text }
+#player .watch-preview > div { margin-bottom: 5px }
+#player .watch-preview .watch-expand { color: var(--cyan); padding-left: 0 }
+#player .watch-more { display: flex; margin: 10px auto }
+#player .watch-chat-head { justify-content: space-between; padding: 13px 14px }
+#player .watch-chat-head strong::before {
+  content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; background: var(--accent);
+}
+#player .watch-bubble { margin-bottom: 7px; padding: 7px 9px; border-radius: 9px; background: var(--surface); user-select: text }
+#player .watch-bubble strong { display: block; margin-bottom: 2px; font-size: 12px; color: var(--cyan); font-weight: 600 }
+#player .watch-bubble.super { border: 1px solid #fbbf24; background: #fbbf242a }
+#player .watch-bubble.system { text-align: center; font-size: 11.5px; color: var(--muted); background: transparent }
+#player :is(.watch-badge,.watch-price) {
+  display: inline-block; color: var(--accent); padding: 1px 5px; border-radius: 4px; margin-right: 4px;
+  font-size: 10px; font-weight: 600; background: var(--soft); white-space: nowrap;
+}
+#player .watch-price { color: #14161d; background: #fbbf24 }
+
+@container cinema (width < 940px) {
+  #player .watch-head { flex-direction: column; align-items: start; gap: 9px }
+  #player .watch-details { width: 100% }
+  #player .watch-tools { flex-wrap: wrap }
+}
+@container cinema (width < 580px) {
+  #player .watch-tools { gap: 4px }
+  #player .watch-tools button { padding: 5px 6px }
+}
+@container player (width < 860px) {
+  #player .watch-layout { flex-direction: column }
+  #player .watch-side { flex: 0 0 36%; border-top: 1px solid var(--line); border-left: none }
+  #player .watch-info { padding-block: 8px }
+  #player .watch-form { padding-block: 6px }
+  #player .watch-head { gap: 6px }
+  #player .watch-title { font-size: 15px; margin-bottom: 4px }
+  #player .watch-related-entry { max-width: 430px }
+}

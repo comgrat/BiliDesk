@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=BiliDesk
+Comment=Bilibili desktop video and live player
+Comment[zh_CN]=B 站视频与直播客户端
+Exec=BiliDesk
+Icon=BiliDesk
+Terminal=false
+Categories=AudioVideo;Video;Player;
+StartupWMClass=BiliDesk
