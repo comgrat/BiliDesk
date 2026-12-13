@@ -1,0 +1,103 @@
+<UserControl x:Class="BiliDesk.Views.HomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BiliDesk.Controls"
+             xmlns:helpers="clr-namespace:BiliDesk.Helpers">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Clean Feed Header -->
+        <Grid Grid.Row="0" Margin="24,16,24,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Background="{DynamicResource BgSurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="3">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Content="个性推荐"
+                                     Style="{StaticResource SegmentedTabStyle}"
+                                     IsChecked="{Binding ActiveFeedTab, Converter={StaticResource EqToBool}, ConverterParameter=rcmd, Mode=OneWay}"
+                                     Command="{Binding SwitchFeedTabCommand}"
+                                     CommandParameter="rcmd" />
+                        <RadioButton Content="全站热门"
+                                     Style="{StaticResource SegmentedTabStyle}"
+                                     IsChecked="{Binding ActiveFeedTab, Converter={StaticResource EqToBool}, ConverterParameter=popular, Mode=OneWay}"
+                                     Command="{Binding SwitchFeedTabCommand}"
+                                     CommandParameter="popular" />
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="下滑自动续载 · 点击 UP 主名称直达主页"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           VerticalAlignment="Center"
+                           Margin="16,0,0,0" />
+            </StackPanel>
+
+            <Button Grid.Column="2"
+                    Style="{StaticResource SubtleButtonStyle}"
+                    Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding IsLoading, Converter={StaticResource InvertBool}}">
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="{StaticResource GeoRefresh}" Fill="{DynamicResource TextPrimaryBrush}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center" />
+                    <TextBlock Text="换一批" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Scrollable Responsive Video Grid -->
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Padding="24,0,24,28"
+                      helpers:InfiniteScrollHelper.LoadMoreCommand="{Binding LoadMoreCommand}">
+            <Grid>
+                <controls:SkeletonGridControl Visibility="{Binding ShowSkeleton, Converter={StaticResource BoolToVis}}" />
+
+                <StackPanel Visibility="{Binding ShowSkeleton, Converter={StaticResource InvertBoolToVis}}">
+                    <TextBlock Text="{Binding StatusMessage}"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               FontSize="13.5"
+                               Margin="0,12,0,12"
+                               Visibility="{Binding StatusMessage, Converter={StaticResource StringToVis}}" />
+
+                    <ItemsControl ItemsSource="{Binding Videos}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <controls:AdaptiveGridPanel MinItemWidth="258" HorizontalGap="16" VerticalGap="18" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <controls:VideoCardControl />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <StackPanel HorizontalAlignment="Center" Margin="0,18,0,12">
+                        <TextBlock Text="正在加载更多推荐视频..."
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   FontSize="12.5"
+                                   HorizontalAlignment="Center"
+                                   Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}" />
+
+                        <Button Content="加载更多视频"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                Command="{Binding LoadMoreCommand}"
+                                Padding="26,8"
+                                Visibility="{Binding IsLoading, Converter={StaticResource InvertBoolToVis}}" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

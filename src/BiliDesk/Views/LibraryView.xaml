@@ -1,0 +1,112 @@
+<UserControl x:Class="BiliDesk.Views.LibraryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BiliDesk.Controls"
+             xmlns:helpers="clr-namespace:BiliDesk.Helpers">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" Margin="24,16,24,14">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Background="{DynamicResource BgSurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="3">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Content="稍后再看"
+                                     Style="{StaticResource SegmentedTabStyle}"
+                                     IsChecked="{Binding ActiveTab, Converter={StaticResource EqToBool}, ConverterParameter=watchlater, Mode=OneWay}"
+                                     Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                     CommandParameter="watchlater" />
+                        <RadioButton Content="历史记录"
+                                     Style="{StaticResource SegmentedTabStyle}"
+                                     IsChecked="{Binding ActiveTab, Converter={StaticResource EqToBool}, ConverterParameter=history, Mode=OneWay}"
+                                     Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                     CommandParameter="history" />
+                        <RadioButton Content="我的收藏夹"
+                                     Style="{StaticResource SegmentedTabStyle}"
+                                     IsChecked="{Binding ActiveTab, Converter={StaticResource EqToBool}, ConverterParameter=favorites, Mode=OneWay}"
+                                     Command="{Binding DataContext.NavigateCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                     CommandParameter="favorites" />
+                    </StackPanel>
+                </Border>
+
+                <ComboBox Margin="14,0,0,0"
+                          MinWidth="210"
+                          VerticalAlignment="Center"
+                          ItemsSource="{Binding Folders}"
+                          SelectedItem="{Binding SelectedFolder}"
+                          DisplayMemberPath="DisplayTitle"
+                          Visibility="{Binding ActiveTab, Converter={StaticResource EqToVis}, ConverterParameter=favorites}" />
+            </StackPanel>
+
+            <Button HorizontalAlignment="Right"
+                    Style="{StaticResource SubtleButtonStyle}"
+                    Command="{Binding RefreshCommand}">
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="{StaticResource GeoRefresh}" Fill="{DynamicResource TextPrimaryBrush}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center" />
+                    <TextBlock Text="刷新" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Login required -->
+        <StackPanel Grid.Row="1"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Visibility="{Binding RequiresLogin, Converter={StaticResource BoolToVis}}">
+            <TextBlock Text="登录后同步你的稍后再看、观看历史与收藏夹"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       HorizontalAlignment="Center" />
+            <Button Content="立即登录 B 站"
+                    Margin="0,16,0,0"
+                    Style="{StaticResource PrimaryButtonStyle}"
+                    HorizontalAlignment="Center"
+                    Command="{Binding DataContext.OpenLoginDialogCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Padding="24,0,24,28"
+                      helpers:InfiniteScrollHelper.LoadMoreCommand="{Binding LoadMoreCommand}"
+                      Visibility="{Binding RequiresLogin, Converter={StaticResource InvertBoolToVis}}">
+            <Grid>
+                <controls:SkeletonGridControl Visibility="{Binding ShowSkeleton, Converter={StaticResource BoolToVis}}" />
+
+                <StackPanel Visibility="{Binding ShowSkeleton, Converter={StaticResource InvertBoolToVis}}">
+                    <TextBlock Text="{Binding StatusMessage}"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               FontSize="13.5"
+                               Margin="0,12,0,12"
+                               Visibility="{Binding StatusMessage, Converter={StaticResource StringToVis}}" />
+
+                    <ItemsControl ItemsSource="{Binding Videos}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <controls:AdaptiveGridPanel MinItemWidth="258" HorizontalGap="16" VerticalGap="18" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <controls:VideoCardControl />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="正在加载更多..."
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               FontSize="12.5"
+                               HorizontalAlignment="Center"
+                               Margin="0,16,0,8"
+                               Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

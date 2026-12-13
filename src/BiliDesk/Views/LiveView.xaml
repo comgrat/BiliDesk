@@ -1,0 +1,128 @@
+<UserControl x:Class="BiliDesk.Views.LiveView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BiliDesk.Controls"
+             xmlns:helpers="clr-namespace:BiliDesk.Helpers">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Top Mode Bar -->
+        <Grid Grid.Row="0" Margin="24,16,24,10">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Background="{DynamicResource BgSurfaceBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="3">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton Content="热门直播"
+                                     Style="{StaticResource SegmentedTabStyle}"
+                                     IsChecked="{Binding ActiveTab, Converter={StaticResource EqToBool}, ConverterParameter=discover, Mode=OneWay}"
+                                     Command="{Binding SwitchTabCommand}"
+                                     CommandParameter="discover" />
+                        <RadioButton Content="关注正在播"
+                                     Style="{StaticResource SegmentedTabStyle}"
+                                     IsChecked="{Binding ActiveTab, Converter={StaticResource EqToBool}, ConverterParameter=following, Mode=OneWay}"
+                                     Command="{Binding SwitchTabCommand}"
+                                     CommandParameter="following" />
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="顶部搜索栏支持直接粘贴 live.bilibili.com/房间号 秒进直播间"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           VerticalAlignment="Center"
+                           Margin="16,0,0,0" />
+            </StackPanel>
+
+            <Button HorizontalAlignment="Right"
+                    Style="{StaticResource SubtleButtonStyle}"
+                    Command="{Binding RefreshCommand}"
+                    IsEnabled="{Binding IsLoading, Converter={StaticResource InvertBool}}">
+                <StackPanel Orientation="Horizontal">
+                    <Path Data="{StaticResource GeoRefresh}" Fill="{DynamicResource TextPrimaryBrush}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center" />
+                    <TextBlock Text="刷新直播" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <!-- Partition Filter Pills (Discover tab only) -->
+        <ItemsControl Grid.Row="1"
+                      ItemsSource="{Binding AreaTabs}"
+                      Margin="24,0,24,14"
+                      Visibility="{Binding ActiveTab, Converter={StaticResource EqToVis}, ConverterParameter=discover}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <RadioButton Content="{Binding Name}"
+                                 GroupName="LiveAreas"
+                                 Style="{StaticResource SegmentedTabStyle}"
+                                 Margin="0,0,6,4"
+                                 IsChecked="{Binding ParentAreaId, Mode=OneWay, Converter={StaticResource EqToBool}, ConverterParameter=0}"
+                                 Click="AreaPill_Click" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
+        <!-- Login required empty state (Following tab) -->
+        <StackPanel Grid.Row="2"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Visibility="{Binding RequiresLogin, Converter={StaticResource BoolToVis}}">
+            <TextBlock Text="登录后查看你关注的正在开播主播"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       HorizontalAlignment="Center" />
+            <Button Content="立即登录 B 站"
+                    Margin="0,16,0,0"
+                    Style="{StaticResource PrimaryButtonStyle}"
+                    HorizontalAlignment="Center"
+                    Command="{Binding DataContext.OpenLoginDialogCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+        </StackPanel>
+
+        <!-- Live Rooms Responsive Grid -->
+        <ScrollViewer Grid.Row="2"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Padding="24,0,24,28"
+                      helpers:InfiniteScrollHelper.LoadMoreCommand="{Binding LoadMoreCommand}"
+                      Visibility="{Binding RequiresLogin, Converter={StaticResource InvertBoolToVis}}">
+            <Grid>
+                <controls:SkeletonGridControl Visibility="{Binding ShowSkeleton, Converter={StaticResource BoolToVis}}" />
+
+                <StackPanel Visibility="{Binding ShowSkeleton, Converter={StaticResource InvertBoolToVis}}">
+                    <TextBlock Text="{Binding StatusMessage}"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               FontSize="13.5"
+                               Margin="0,12,0,12"
+                               Visibility="{Binding StatusMessage, Converter={StaticResource StringToVis}}" />
+
+                    <ItemsControl ItemsSource="{Binding Rooms}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <controls:AdaptiveGridPanel MinItemWidth="258" HorizontalGap="16" VerticalGap="18" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <controls:LiveRoomCardControl />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="正在加载更多直播间..."
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               FontSize="12.5"
+                               HorizontalAlignment="Center"
+                               Margin="0,16,0,8"
+                               Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

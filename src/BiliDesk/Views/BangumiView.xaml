@@ -1,0 +1,202 @@
+<UserControl x:Class="BiliDesk.Views.BangumiView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BiliDesk.Controls"
+             xmlns:helpers="clr-namespace:BiliDesk.Helpers">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Header Tabs & Sub-Filters -->
+        <StackPanel Grid.Row="0" Margin="24,18,24,12">
+            <Grid>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource BgSurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="4">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton Content="我的追番"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding ActiveTab, Converter={StaticResource EqToBool}, ConverterParameter=my_anime, Mode=OneWay}"
+                                         Command="{Binding SwitchTabCommand}"
+                                         CommandParameter="my_anime" />
+                            <RadioButton Content="我的追剧"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding ActiveTab, Converter={StaticResource EqToBool}, ConverterParameter=my_cinema, Mode=OneWay}"
+                                         Command="{Binding SwitchTabCommand}"
+                                         CommandParameter="my_cinema" />
+                            <RadioButton Content="新番时间表"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding ActiveTab, Converter={StaticResource EqToBool}, ConverterParameter=timeline, Mode=OneWay}"
+                                         Command="{Binding SwitchTabCommand}"
+                                         CommandParameter="timeline" />
+                            <RadioButton Content="热门索引"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding ActiveTab, Converter={StaticResource EqToBool}, ConverterParameter=popular, Mode=OneWay}"
+                                         Command="{Binding SwitchTabCommand}"
+                                         CommandParameter="popular" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="{Binding TotalHint}"
+                               Margin="14,0,0,0"
+                               VerticalAlignment="Center"
+                               FontSize="12"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               Visibility="{Binding TotalHint, Converter={StaticResource StringToVis}}" />
+                </StackPanel>
+
+                <Button HorizontalAlignment="Right"
+                        Style="{StaticResource SubtleButtonStyle}"
+                        Command="{Binding RefreshCommand}"
+                        IsEnabled="{Binding IsLoading, Converter={StaticResource InvertBool}}">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Data="{StaticResource GeoRefresh}" Fill="{DynamicResource TextPrimaryBrush}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center" />
+                        <TextBlock Text="刷新" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <!-- Sub-Filter Row 1: Follow Status (My Anime / My Cinema) -->
+            <WrapPanel Margin="0,10,0,0"
+                       Visibility="{Binding IsMyFollowTab, Converter={StaticResource BoolToVis}}">
+                <RadioButton Content="全部" Style="{StaticResource SegmentedTabStyle}" Padding="11,5" Margin="0,0,6,4"
+                             IsChecked="{Binding FollowStatusFilter, Converter={StaticResource EqToBool}, ConverterParameter=0, Mode=OneWay}"
+                             Command="{Binding SelectFollowStatusCommand}" CommandParameter="0" />
+                <RadioButton Content="在看" Style="{StaticResource SegmentedTabStyle}" Padding="11,5" Margin="0,0,6,4"
+                             IsChecked="{Binding FollowStatusFilter, Converter={StaticResource EqToBool}, ConverterParameter=2, Mode=OneWay}"
+                             Command="{Binding SelectFollowStatusCommand}" CommandParameter="2" />
+                <RadioButton Content="想看" Style="{StaticResource SegmentedTabStyle}" Padding="11,5" Margin="0,0,6,4"
+                             IsChecked="{Binding FollowStatusFilter, Converter={StaticResource EqToBool}, ConverterParameter=1, Mode=OneWay}"
+                             Command="{Binding SelectFollowStatusCommand}" CommandParameter="1" />
+                <RadioButton Content="看过" Style="{StaticResource SegmentedTabStyle}" Padding="11,5" Margin="0,0,6,4"
+                             IsChecked="{Binding FollowStatusFilter, Converter={StaticResource EqToBool}, ConverterParameter=3, Mode=OneWay}"
+                             Command="{Binding SelectFollowStatusCommand}" CommandParameter="3" />
+            </WrapPanel>
+
+            <!-- Sub-Filter Row 2: Popular Categories -->
+            <WrapPanel Margin="0,10,0,0"
+                       Visibility="{Binding IsPopularTab, Converter={StaticResource BoolToVis}}">
+                <RadioButton Content="番剧" Style="{StaticResource SegmentedTabStyle}" Padding="11,5" Margin="0,0,6,4"
+                             IsChecked="{Binding PopularSeasonType, Converter={StaticResource EqToBool}, ConverterParameter=1, Mode=OneWay}"
+                             Command="{Binding SelectPopularTypeCommand}" CommandParameter="1" />
+                <RadioButton Content="国创" Style="{StaticResource SegmentedTabStyle}" Padding="11,5" Margin="0,0,6,4"
+                             IsChecked="{Binding PopularSeasonType, Converter={StaticResource EqToBool}, ConverterParameter=4, Mode=OneWay}"
+                             Command="{Binding SelectPopularTypeCommand}" CommandParameter="4" />
+                <RadioButton Content="纪录片" Style="{StaticResource SegmentedTabStyle}" Padding="11,5" Margin="0,0,6,4"
+                             IsChecked="{Binding PopularSeasonType, Converter={StaticResource EqToBool}, ConverterParameter=3, Mode=OneWay}"
+                             Command="{Binding SelectPopularTypeCommand}" CommandParameter="3" />
+                <RadioButton Content="电影" Style="{StaticResource SegmentedTabStyle}" Padding="11,5" Margin="0,0,6,4"
+                             IsChecked="{Binding PopularSeasonType, Converter={StaticResource EqToBool}, ConverterParameter=2, Mode=OneWay}"
+                             Command="{Binding SelectPopularTypeCommand}" CommandParameter="2" />
+                <RadioButton Content="电视剧" Style="{StaticResource SegmentedTabStyle}" Padding="11,5" Margin="0,0,6,4"
+                             IsChecked="{Binding PopularSeasonType, Converter={StaticResource EqToBool}, ConverterParameter=5, Mode=OneWay}"
+                             Command="{Binding SelectPopularTypeCommand}" CommandParameter="5" />
+            </WrapPanel>
+
+            <!-- Sub-Filter Row 3: Timeline Type & Weekday Selector -->
+            <StackPanel Margin="0,10,0,0"
+                        Visibility="{Binding IsTimelineTab, Converter={StaticResource BoolToVis}}">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                    <RadioButton Content="番剧放送表" Style="{StaticResource SegmentedTabStyle}" Padding="11,5" Margin="0,0,6,0"
+                                 IsChecked="{Binding TimelineType, Converter={StaticResource EqToBool}, ConverterParameter=1, Mode=OneWay}"
+                                 Command="{Binding SelectTimelineTypeCommand}" CommandParameter="1" />
+                    <RadioButton Content="国创放送表" Style="{StaticResource SegmentedTabStyle}" Padding="11,5"
+                                 IsChecked="{Binding TimelineType, Converter={StaticResource EqToBool}, ConverterParameter=4, Mode=OneWay}"
+                                 Command="{Binding SelectTimelineTypeCommand}" CommandParameter="4" />
+                </StackPanel>
+
+                <ItemsControl ItemsSource="{Binding TimelineDays}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <RadioButton Content="{Binding DayLabel}"
+                                         GroupName="TimelineDays"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         Padding="11,5"
+                                         FontSize="12"
+                                         Margin="0,0,6,4"
+                                         IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                         Command="{Binding DataContext.SelectTimelineDayCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                         CommandParameter="{Binding}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </StackPanel>
+
+        <!-- Content Viewport -->
+        <Grid Grid.Row="1">
+            <!-- Login Required Callout -->
+            <Border MaxWidth="440"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    Background="{DynamicResource BgSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="28"
+                    Visibility="{Binding RequiresLogin, Converter={StaticResource BoolToVis}}">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock Text="登录后查看你的追番与追剧" FontSize="17" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding StatusMessage}"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               TextAlignment="Center"
+                               Margin="0,8,0,18" />
+                    <Button Content="立即登录 B 站"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            HorizontalAlignment="Center"
+                            Padding="20,9"
+                            Command="{Binding DataContext.OpenLoginDialogCommand, RelativeSource={RelativeSource AncestorType=Window}}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Poster Grid -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          Padding="24,4,24,28"
+                          helpers:InfiniteScrollHelper.LoadMoreCommand="{Binding LoadMoreCommand}"
+                          Visibility="{Binding RequiresLogin, Converter={StaticResource InvertBoolToVis}}">
+                <Grid>
+                    <controls:SkeletonGridControl Visibility="{Binding ShowSkeleton, Converter={StaticResource BoolToVis}}" />
+
+                    <StackPanel Visibility="{Binding ShowSkeleton, Converter={StaticResource InvertBoolToVis}}">
+                        <TextBlock Text="{Binding StatusMessage}"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   FontSize="13.5"
+                                   Margin="0,12"
+                                   Visibility="{Binding StatusMessage, Converter={StaticResource StringToVis}}" />
+
+                        <ItemsControl ItemsSource="{Binding Items}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <controls:AdaptiveGridPanel MinItemWidth="178" HorizontalGap="16" VerticalGap="20" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <controls:BangumiCardControl />
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <TextBlock Text="正在加载更多番剧..."
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   FontSize="12.5"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,18,0,0"
+                                   Visibility="{Binding IsLoading, Converter={StaticResource BoolToVis}}" />
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

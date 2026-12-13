@@ -1,0 +1,227 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using Microsoft.Web.WebView2.Core;
+
+namespace BiliDesk.Controls;
+
+public partial class PlayerHostControl : UserControl
+{
+    private bool _isReady;
+    private bool _isInitializing;
+    private string? _playerPageUrl;
+    private readonly Queue<string> _pendingMessages = new();
+
+    public double CurrentPlaybackSeconds { get; private set; }
+
+    public event Action<int, double>? QualityChangeRequested;
+    public event Action<double>? StreamExpiredRequested;
+    public event Action<int>? HeartbeatReported;
+    public event Action<bool>? PlayStateChanged;
+    public event Action? FullscreenToggleRequested;
+    public event Action? FullscreenExitRequested;
+    public event Action? MiniPlayerToggleRequested;
+    public event Action? ReloadLiveRequested;
+    public event Action? SidebarToggleRequested;
+    public event Action? PlaybackEnded;
+    public event Action<JsonElement>? PlayerSettingsChanged;
+
+    public PlayerHostControl()
+    {
+        InitializeComponent();
+        Loaded += OnLoaded;
+    }
+
+    public void ConfigureServerUrl(string playerPageUrl)
+    {
+        _playerPageUrl = playerPageUrl;
+        if (IsLoaded && !_isReady && !_isInitializing)
+        {
+            _ = InitializeWebViewAsync();
+        }
+    }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady && !_isInitializing && !string.IsNullOrEmpty(_playerPageUrl))
+        {
+            await InitializeWebViewAsync();
+        }
+    }
+
+    private async Task InitializeWebViewAsync()
+    {
+        if (_isInitializing || string.IsNullOrEmpty(_playerPageUrl)) return;
+        _isInitializing = true;
+
+        try
+        {
+            var userDataFolder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "BiliDesk",
+                "WebView2Player");
+            Directory.CreateDirectory(userDataFolder);
+
+            // Disable DirectComposition hardware video overlays (MPO) to prevent Windows 11 DWM
+            // promote/demote flicker while preserving full D3D11 hardware video decoding.
+            var options = new CoreWebView2EnvironmentOptions(
+                "--autoplay-policy=no-user-gesture-required " +
+                "--disable-background-timer-throttling " +
+                "--disable-renderer-backgrounding " +
+                "--disable-backgrounding-occluded-windows " +
+                "--disable-direct-composition-video-overlays");
+            var env = await CoreWebView2Environment.CreateAsync(null, userDataFolder, options);
+            await WebPlayer.EnsureCoreWebView2Async(env);
+
+            WebPlayer.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
+            WebPlayer.CoreWebView2.Settings.IsStatusBarEnabled = false;
+            WebPlayer.CoreWebView2.Settings.IsZoomControlEnabled = false;
+            WebPlayer.CoreWebView2.Settings.AreDevToolsEnabled = true;
+
+            WebPlayer.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+            WebPlayer.CoreWebView2.Navigate(_playerPageUrl);
+        }
+        catch (Exception ex)
+        {
+            InitOverlay.Visibility = Visibility.Visible;
+            if (InitOverlay.Child is StackPanel sp && sp.Children[0] is TextBlock tb)
+            {
+                tb.Text = $"播放核心初始化失败（请确认 WebView2 运行时正常）：{ex.Message}";
+            }
+        }
+    }
+
+    private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+            var root = doc.RootElement;
+            var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
+            if (string.IsNullOrEmpty(type)) return;
+
+            switch (type)
+            {
+                case "ready":
+                    _isReady = true;
+                    InitOverlay.Visibility = Visibility.Collapsed;
+                    FlushPendingMessages();
+                    break;
+                case "timeTick":
+                    if (root.TryGetProperty("currentTime", out var ctProp) && ctProp.ValueKind == JsonValueKind.Number)
+                    {
+                        CurrentPlaybackSeconds = ctProp.GetDouble();
+                    }
+                    break;
+                case "qualityChange":
+                    if (root.TryGetProperty("qualityId", out var qId))
+                    {
+                        var curTime = root.TryGetProperty("currentTime", out var ct) ? ct.GetDouble() : 0;
+                        QualityChangeRequested?.Invoke(qId.GetInt32(), curTime);
+                    }
+                    break;
+                case "streamExpired":
+                    {
+                        var curTime = root.TryGetProperty("currentTime", out var ct) ? ct.GetDouble() : 0;
+                        StreamExpiredRequested?.Invoke(curTime);
+                    }
+                    break;
+                case "heartbeat":
+                    if (root.TryGetProperty("playedSeconds", out var sec))
+                    {
+                        HeartbeatReported?.Invoke(sec.GetInt32());
+                    }
+                    break;
+                case "playState":
+                    if (root.TryGetProperty("isPlaying", out var ip) && ip.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    {
+                        PlayStateChanged?.Invoke(ip.GetBoolean());
+                    }
+                    break;
+                case "toggleFullscreen":
+                    FullscreenToggleRequested?.Invoke();
+                    break;
+                case "exitFullscreen":
+                    FullscreenExitRequested?.Invoke();
+                    break;
+                case "toggleMiniPlayer":
+                    MiniPlayerToggleRequested?.Invoke();
+                    break;
+                case "reloadLive":
+                    ReloadLiveRequested?.Invoke();
+                    break;
+                case "toggleSidebar":
+                    SidebarToggleRequested?.Invoke();
+                    break;
+                case "ended":
+                    PlaybackEnded?.Invoke();
+                    break;
+                case "settingsChanged":
+                    PlayerSettingsChanged?.Invoke(root.Clone());
+                    break;
+            }
+        }
+        catch
+        {
+            // Ignore malformed messages
+        }
+    }
+
+    public void SendMessage(object message)
+    {
+        var json = JsonSerializer.Serialize(message);
+        if (_isReady && WebPlayer.CoreWebView2 is not null)
+        {
+            Dispatcher.Invoke(() => WebPlayer.CoreWebView2.PostWebMessageAsJson(json));
+        }
+        else
+        {
+            _pendingMessages.Enqueue(json);
+        }
+    }
+
+    public void StopPlayback()
+    {
+        CurrentPlaybackSeconds = 0;
+        if (_isReady && WebPlayer.CoreWebView2 is not null)
+        {
+            SendMessage(new { type = "stop" });
+        }
+    }
+
+    public void TogglePlayPause()
+    {
+        if (_isReady && WebPlayer.CoreWebView2 is not null)
+        {
+            SendMessage(new { type = "togglePlay" });
+        }
+    }
+
+    public void SeekTo(double seconds) => SendMessage(new { type = "seek", seconds });
+
+    public void SetMiniMode(bool enabled) => SendMessage(new { type = "setMiniMode", enabled });
+
+    public void SetFullscreenMode(bool enabled) => SendMessage(new { type = "setFullscreenMode", enabled });
+
+    public void RefreshHostBounds()
+    {
+        WebPlayer.InvalidateMeasure();
+        WebPlayer.UpdateLayout();
+    }
+
+    public void AppendLocalDanmaku(string text, string color = "#FFFFFF")
+        => SendMessage(new { type = "appendLocalDanmaku", text, color });
+
+    public void PushLiveDanmaku(string text, string color = "#FFFFFF", bool isSelf = false)
+        => SendMessage(new { type = "pushLiveDanmaku", text, color, isSelf });
+
+    private void FlushPendingMessages()
+    {
+        while (_pendingMessages.Count > 0 && WebPlayer.CoreWebView2 is not null)
+        {
+            var json = _pendingMessages.Dequeue();
+            WebPlayer.CoreWebView2.PostWebMessageAsJson(json);
+        }
+    }
+}

@@ -1,0 +1,43 @@
+<UserControl x:Class="BiliDesk.Controls.SkeletonGridControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BiliDesk.Controls">
+    <UserControl.Resources>
+        <DataTemplate x:Key="SkeletonCardTemplate">
+            <Border Background="{DynamicResource BgSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Opacity="0.85">
+                <Border.Triggers>
+                    <EventTrigger RoutedEvent="Loaded">
+                        <BeginStoryboard>
+                            <Storyboard RepeatBehavior="Forever" AutoReverse="True">
+                                <DoubleAnimation Storyboard.TargetProperty="Opacity"
+                                                 From="0.45" To="0.95" Duration="0:0:0.85" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </EventTrigger>
+                </Border.Triggers>
+                <StackPanel>
+                    <controls:AspectRatioDecorator AspectRatio="1.7778">
+                        <Border CornerRadius="13,13,0,0" Background="{DynamicResource BgSurfaceHoverBrush}" />
+                    </controls:AspectRatioDecorator>
+                    <StackPanel Margin="12,12,12,14">
+                        <Border Height="13" CornerRadius="6" Background="{DynamicResource BgSurfaceHoverBrush}" Margin="0,0,18,8" />
+                        <Border Height="13" CornerRadius="6" Background="{DynamicResource BgSurfaceHoverBrush}" Margin="0,0,72,12" />
+                        <Border Height="10" Width="100" HorizontalAlignment="Left" CornerRadius="5" Background="{DynamicResource BgSurfaceHoverBrush}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <ItemsControl x:Name="SkeletonItems" ItemTemplate="{StaticResource SkeletonCardTemplate}">
+        <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+                <controls:AdaptiveGridPanel MinItemWidth="258" HorizontalGap="16" VerticalGap="18" />
+            </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+    </ItemsControl>
+</UserControl>
