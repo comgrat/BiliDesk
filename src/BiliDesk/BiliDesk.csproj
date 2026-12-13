@@ -24,6 +24,7 @@
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
     <Content Include="Assets\Player\**\*">
+      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

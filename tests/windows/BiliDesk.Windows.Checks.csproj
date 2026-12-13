@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/BiliDesk/BiliDesk.csproj" />
+    <Resource Include="../../src/BiliDesk/Assets/app.ico" Link="Assets/app.ico" />
   </ItemGroup>
 </Project>

@@ -74,6 +74,8 @@ async function test() {
     }
     // Only fixture-account screenshots may be uploaded.
     await page.locator('#sidebar [data-page=home]').click()
+    if (await page.locator('#stop').isVisible()) await page.locator('#stop').click()
+    await page.locator('#player iframe').waitFor({ state: 'detached' })
   }
   await page.evaluate(() => window.desk.api('ClearCache'))
 
@@ -94,7 +96,8 @@ async function test() {
   })
   await page.route('**/proxy?ref=live*', route => {
     const target = new URL(new URL(route.request().url()).searchParams.get('url'))
-    assert.equal(target.hostname, 'fixture.invalid')
+    // A request from the previous real room may still be in flight at reload.
+    if (target.hostname !== 'fixture.invalid') return route.abort()
     return route.fulfill({ path: 'dist/media' + target.pathname })
   })
   await page.reload()

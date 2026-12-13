@@ -64,7 +64,7 @@ public static class AsyncImageHelper
     private static string InitDiskCacheDir()
     {
         var dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            AppContext.GetData("BiliDesk.DataRoot") as string ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "BiliDesk",
             "ImageCache");
         try

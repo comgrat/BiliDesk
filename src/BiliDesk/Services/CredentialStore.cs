@@ -21,7 +21,7 @@ public sealed class CredentialStore
     public CredentialStore()
     {
         _appDataDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            AppContext.GetData("BiliDesk.DataRoot") as string ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "BiliDesk");
         Directory.CreateDirectory(_appDataDir);
         _sessionPath = Path.Combine(_appDataDir, "session.dat");

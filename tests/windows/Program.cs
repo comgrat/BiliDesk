@@ -15,17 +15,11 @@ internal static class Program
     [STAThread]
     private static int Main()
     {
-        // Production image helpers maintain a per-user disk cache as soon as
-        // XAML is parsed. Only run with a disposable GitHub-hosted profile.
-        if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true")
-        {
-            Console.Error.WriteLine("Run these WPF checks on an isolated Windows GitHub Actions runner.");
-            return 2;
-        }
+        // Keep WPF image and feed caches isolated, including for local runs.
+        AppContext.SetData("BiliDesk.DataRoot", Path.Combine(AppContext.BaseDirectory, "test-data"));
 
         // Use WPF resources without running App.OnStartup or showing a window.
         // Loaded would start authentication, network requests and WebView2.
-        Application.ResourceAssembly = typeof(MainWindow).Assembly;
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         foreach (var name in new[] { "ThemeDark", "Icons", "Controls" })
             app.Resources.MergedDictionaries.Add(new ResourceDictionary
