@@ -43,6 +43,27 @@ async function test() {
   await assert.rejects(page.evaluate(() => window.desk.api('ExportSession')))
   console.log('Native IPC, settings, cache, private port and API permissions OK')
 
+  // GitHub-hosted runners can be geoblocked. Record a real guest playback
+  // separately from the reproducible, network-independent release checks.
+  if (process.env.CHECK_PUBLIC_VIDEO === '1') {
+    try {
+      await page.fill('#searchInput', 'BV1xx411c7mD')
+      await page.press('#searchInput', 'Enter')
+      await page.waitForFunction(() => {
+        const v = document.querySelector('#player iframe')?.contentDocument?.querySelector('video')
+        return v?.currentTime > 1 && v.getVideoPlaybackQuality().totalVideoFrames > 0 && v.webkitAudioDecodedByteCount > 0
+      }, undefined, { timeout: 25000 })
+      console.log('Online guest playback on Linux: decoded video and audio')
+    } catch {
+      const status = await page.evaluate(() => [
+        document.querySelector('.watch-status')?.textContent,
+        document.querySelector('#player iframe')?.contentDocument?.querySelector('#loadingText')?.textContent
+      ].filter(Boolean).join(' '))
+      console.warn('Online guest playback not confirmed:', status.slice(0, 160))
+    }
+  }
+  await page.evaluate(() => window.desk.api('ClearCache'))
+
   await page.addInitScript(tracks => { window.tracks = tracks }, {
     video: dash('video', 'avc1.640028'), audio: dash('audio', 'mp4a.40.2')
   })
@@ -104,10 +125,19 @@ async function test() {
   await click('.watch-parts button:nth-child(2)')
   await frame.locator('#videoTitle').filter({ hasText: '第二集' }).waitFor({state:'attached'})
   await playing()
-  await frame.locator('#video').press('Space')
+  // Keep focus on the selected part, as after a real mouse click.
+  await page.keyboard.press('Space')
   await page.waitForFunction(() => document.querySelector('#player iframe').contentDocument.querySelector('video').paused)
   await frame.locator('#video').press('Space')
   await playing()
+  await frame.locator('#video').press('f')
+  await see('body.fullscreen')
+  await frame.locator('#video').press('Escape')
+  await see('body:not(.fullscreen)')
+  await frame.locator('#video').press('t')
+  await page.locator('.watch-side').waitFor({ state: 'hidden' })
+  await frame.locator('#video').press('t')
+  await see('.watch-side')
   await frame.locator('#video').press('p')
   await see('#miniBar')
   await shot('mini')
@@ -130,6 +160,7 @@ async function test() {
   await playing()
   await shot('live')
   console.log('Series, HLS-fMP4 A/V and live chat OK')
+  await require('./interactions.cjs')(page)
   assert.deepEqual(errors, [])
   await page.evaluate(() => window.desk.window('close')).catch(() => {})
 }

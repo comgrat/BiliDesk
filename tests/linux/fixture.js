@@ -15,6 +15,16 @@ const season = {
   episodes: [{ ...card, epId: '1221', displayTitle: '第 1 话' }]
 }
 const list = { items: cards, hasMore: false }
+const account = { isLogin: true, mid: '147', userName: '离线测试账号', level: 5, coins: 10 }
+const comment = {
+  rpid: '90123456789012345', authorName: '访客', authorMid: '77',
+  message: '测试评论', previewReplies: [], replyCount: 1, likeCount: '9'
+}
+const reply = {
+  ...comment, rootRpid: comment.rpid, rpid: '90123456789012346', authorName: '回帖者',
+  message: '测试回复', replyCount: 0
+}
+const ok = { ok: true, message: '模拟操作成功' }
 const streams = {
   currentQuality: 80, qualities: [{ id: 80, label: '1080P', available: true }],
   videoStreams: [window.tracks.video], audioStreams: [window.tracks.audio]
@@ -24,23 +34,49 @@ const data = {
   GetVideoDetail: detail, GetRelatedVideos: cards, GetPlayUrl: streams,
   SearchVideos: [{ ...card, title: 'Linux 开发' }],
   GetDanmaku: [{ timeSeconds: 1, mode: 1, fontSize: 25, hexColor: '#FFFFFF', content: '测试弹幕' }],
-  GetComments: [{ rpid: '90123456789012345', authorName: '访客', message: '测试评论', previewReplies: [] }],
+  GetComments: [comment], GetSubReplies: { replies: [reply], totalCount: 1, hasMore: false },
+  GetVideoRelationStatus: { isLiked: false, coinsGiven: 0, isFavorited: true, isFollowingOwner: false },
+  GetDynamicVideos: list, GetWatchLater: cards, GetHistory: list, GetFavoriteResources: list,
+  GetFavoriteFolders: [
+    { id: '91234567890123456', title: '默认收藏夹', displayTitle: '默认收藏夹 (2)', isSelected: true },
+    { id: '99', title: '游戏', displayTitle: '游戏 (2)', isSelected: false }
+  ],
+  GetFollowedLiveRooms: [room], GetMyBangumiFollowList: { items: [season], hasMore: false },
   GetRecommendedLiveRooms: { items: [room], hasMore: false }, GetLiveRoomDetail: room,
   GetLivePlayInfo: { liveStreams: [{ codec: 'avc', rawUrl: 'https://fixture.invalid/live.m3u8' }] },
   StartLiveChat: {}, StopLiveChat: {}, ReadLiveChat: [{ userName: '听众', content: '直播弹幕' }],
-  GetBangumiIndex: { items: [season], hasMore: false }, GetBangumiTimeline: [],
+  GetBangumiIndex: { items: [season], hasMore: false },
+  GetBangumiTimeline: [{ dayLabel: '今天', isToday: true, episodes: [season] }, { dayLabel: '明天', episodes: [] }],
   GetBangumiSeasonDetail: season, GetBangumiPlayUrl: streams,
   GetUserSpaceProfile: { mid: '42', name: card.authorName }, GetUserSpaceVideos: list,
   GenerateQrCode: { image: card.coverUrl, qrCodeKey: 'not-a-key' },
-  PollQrCode: { state: 0, message: '请扫码' }
+  PollQrCode: { state: 0, message: '请扫码' },
+  AddWatchLater: ok, LikeVideo: ok, CoinVideo: ok, ModifyFollow: ok, ModifyBangumiFollow: ok,
+  UpdateVideoFavorites: ok, LikeComment: ok, ReportHeartbeat: ok, SendDanmaku: ok, SendLiveDanmaku: ok,
+  TripleVideo: { ...ok, liked: true, coined: true, favorited: true }
 }
 
+// Do not forward account actions or speech to the real Bilibili service.
+// Only the isolated runner's local cache, settings and window are exercised.
+const calls = window.fixtureCalls = []
+let nextReply = 90123456789012347n
 export const desk = {
-  ...window.desk,
+  window: name => window.desk.window(name),
   api: async (name, args) => {
+    if (name !== 'ReadLiveChat') calls.push({ name, args: structuredClone(args) })
+    if (name === 'WebLogin') return (data.GetNav = account)
+    if (name === 'Logout') {
+      data.GetNav = { isLogin: false }
+      return window.desk.api('ClearCache')
+    }
+    if (name === 'ResolveVideoIdentifier') return args.rawInput.match(/BV[a-zA-Z0-9]{10}/)?.[0] || null
+    if (name === 'SendComment') return { ...ok, rpid: String(nextReply++) }
+    if (name === 'PersistentLogin' || name === 'CancelExtension') return false
+    // Ignore pre-fixture guest feeds from the initial native smoke test.
+    if (name === 'ReadCache' && !data.GetNav.isLogin) return null
     if (Object.hasOwn(data, name)) return structuredClone(data[name])
-    if (['LoadSettings','SaveSettings','ReadCache','WriteCache','ClearCache','PersistentLogin',
-         'CancelExtension','ResolveVideoIdentifier'].includes(name)) return window.desk.api(name, args)
+    if (['LoadSettings','SaveSettings','ReadCache','WriteCache','ClearCache'].includes(name))
+      return window.desk.api(name, args)
     throw Error('Unexpected call: ' + name)
   }
 }

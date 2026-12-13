@@ -1,6 +1,6 @@
 import { createPlayer } from './watch.js'
-
 import { desk } from './bridge.js'
+
 const api = (method, args) => desk.api(method, args)
 const $ = selector => document.querySelector(selector)
 const $$ = selector => document.querySelectorAll(selector)
@@ -25,10 +25,11 @@ let route = {}
 let currentList = null
 let nowPlaying = null
 let toastTimer, searchGeneration = 0, sessionGeneration = 0
+let sessionKnown = false
 
 const player = createPlayer($('#player'), {
   user: () => user, settings: () => settings, saveSettings, toast, login, space, play, back, image,
-  nowPlaying: updateDock, invalidateBangumi: () => invalidate('bangumi'),
+  nowPlaying: updateDock, invalidate, invalidateBangumi: () => invalidate('bangumi'),
   fullscreen: on => document.body.classList.toggle('fullscreen', on),
   mini: on => document.body.classList.toggle('mini', on)
 })
@@ -106,9 +107,9 @@ function updateDock(track) {
   $('#playPause').replaceChildren(icon(track.playing ? 'Pause' : 'Play'))
 }
 
-function restore() {
-  if (document.body.matches('.mini')) run(() => desk.window('restore'))
-  if (document.body.matches('.fullscreen')) run(() => desk.window('exitFullscreen'))
+async function restore() {
+  if (document.body.matches('.mini')) await run(() => desk.window('restore'))
+  if (document.body.matches('.fullscreen')) await run(() => desk.window('exitFullscreen'))
 }
 
 function navigate(next, push = true, refresh = false) {
@@ -170,7 +171,10 @@ $('#search').onsubmit = event => {
   run(() => search($('#searchInput').value.trim()))
 }
 for (const node of $$('[data-page]')) node.onclick = () => openPage(node.dataset.page)
-for (const node of $$('[data-window]')) node.onclick = () => run(() => desk.window(node.dataset.window))
+for (const node of $$('[data-window]')) node.onclick = () => run(async () => {
+  const result = await desk.window(node.dataset.window)
+  if (typeof result === 'string' && result) throw Error(result)
+})
 $('#back').onclick = back
 $('#collapse').onclick = () => saveSettings({ sidebarCollapsed: !settings.sidebarCollapsed })
 $('#theme').onclick = () => {
@@ -186,11 +190,11 @@ window.addEventListener('desk-mode', ({ detail }) => {
   document.body.classList.toggle('mini', detail.mini)
   document.body.classList.toggle('fullscreen', detail.fullscreen)
 })
-document.addEventListener('keydown', event => {
+document.addEventListener('keydown', async event => {
   if (event.isComposing || document.querySelector('dialog[open],:popover-open')) return
   if (event.ctrlKey && event.code === 'KeyK') {
     event.preventDefault()
-    restore()
+    await restore()
     $('#searchInput').focus()
     $('#searchInput').select()
   } else if (event.altKey && event.code === 'ArrowLeft') {
@@ -284,10 +288,12 @@ function renderProfile(list) {
   }
   const row = el('div', 'profileRow')
   const bio = el('div')
-  bio.append(el('strong', '', profile.name), el('b', '', 'LV' + profile.level),
-    el('small', '', profile.verifyTitle || profile.vipLabel), el('p', '', profile.sign),
-    el('p', '', '粉丝 ' + profile.followerText + '　关注 ' + profile.followingText))
-  row.append(img(profile.faceUrl), bio)
+  bio.append(el('strong', '', profile.name), el('b', '', profile.level ? 'LV' + profile.level : ''),
+    el('small', '', profile.verifyTitle || profile.vipLabel), el('p', '', profile.sign))
+  if (profile.followerText != null) bio.append(el('p', '', '粉丝 ' + profile.followerText + '　关注 ' + profile.followingText))
+  if (list.profileError) bio.append(el('p', '', list.profileError))
+  if (profile.faceUrl) row.append(img(profile.faceUrl))
+  row.append(bio)
   if (profile.mid === user?.mid) row.append(el('b', '', '我的主页'))
   else row.append(button(profile.isFollowing ? '已关注' : '＋ 关注 UP', event => {
     if (!user) return login()
@@ -296,7 +302,7 @@ function renderProfile(list) {
       const result = await api('ModifyFollow', { targetMid: profile.mid, follow })
       if (!result.ok) throw Error(result.message)
       profile.isFollowing = follow
-      sessionLists.clear()
+      for (const page of ['space', 'dynamic', 'live']) invalidate(page)
       if (list === currentList) renderProfile(list)
       toast(result.message || (follow ? '已关注' : '已取消关注'))
     }, event.currentTarget)
@@ -345,7 +351,7 @@ function card(item, page) {
   const info = el('span', 'info')
   if (live) info.append(el('span', 'ellipsis', item.areaName), el('b', '', item.displayViewerText))
   else if (show) info.append(el('span', 'ellipsis', item.indexShow), el('strong', '', item.scoreText))
-  else info.append(icon('Play'), item.viewCountText, '　弹 ' + item.danmakuCountText, el('b', '', item.durationText))
+  else info.append(icon('Play'), item.viewCountText || '0', '　弹 ' + (item.danmakuCountText || '0'), el('b', '', item.durationText))
   cover.append(info)
   const title = button(item.title, open, 'title')
   title.title = item.title
@@ -477,7 +483,13 @@ async function fetchPage(list) {
           api('GetUserSpaceVideos', { ...paging, mid, order: tab }),
           api('GetUserSpaceProfile', { mid }).catch(error => { list.profileError = errorText(error) })
         ])
-        list.profile = profile
+        const self = user?.mid === mid ? user : null
+        const author = items.items.find(i => i.authorMid === mid)
+        list.profile = {
+          ...profile, mid, name: profile?.name || self?.userName || author?.authorName || 'UID ' + mid,
+          faceUrl: profile?.faceUrl || self?.faceUrl || author?.authorFace,
+          level: profile?.level || self?.level, vipLabel: profile?.vipLabel || self?.vipLabel
+        }
         return items
       }
       return api('GetUserSpaceVideos', { ...paging, mid, order: tab })
@@ -534,7 +546,7 @@ async function load(list, readKey) {
     list.max = result.nextMax
     list.viewAt = result.nextViewAt
     list.total = result.total
-    if (first && list.diskKey && list.items.length && list.generation === sessionGeneration) {
+    if (first && list.diskKey && list.items.length && !list.profileError && sessionKnown && list.generation === sessionGeneration) {
       const { items, page, more, freshIdx, max, viewAt, offset, folders, folder, profile } = list
       const value = JSON.stringify({ until: Date.now() + 5 * 60 * 1000,
         data: { items, page, more, freshIdx, max, viewAt, offset, folders, folder, profile } })
@@ -634,6 +646,7 @@ let extensionPending = false
 
 function setUser(nav) {
   user = nav?.isLogin ? nav : null
+  sessionKnown = nav !== undefined
   sessionGeneration++
   sessionLists.clear()
   lastRoute.delete('favorites')
@@ -648,6 +661,7 @@ async function signedIn(nav) {
   if (!nav?.isLogin) throw Error('登录未完成，请重试')
   setUser(nav)
   if (loginDialog.open) loginDialog.close()
+  run(() => player.refreshUser())
   if (!$('#browse').hidden) navigate(route, false, true)
   const persistent = await api('PersistentLogin')
   toast('已登录 ' + nav.userName + (persistent ? '' : '，本次登录仅在应用运行期间有效'))
@@ -660,7 +674,7 @@ async function logout() {
   setUser(null)
   history.length = 0
   lastRoute.clear()
-  openPage('home')
+  navigate({ page: 'home', tab: 'rcmd' }, false, true)
   toast('已退出登录')
 }
 
@@ -740,12 +754,15 @@ window.addEventListener('desk-login', event => run(() => signedIn(event.detail))
 async function start() {
   settings = { ...settings, ...await run(() => api('LoadSettings')) }
   applyAppearance()
-  setUser(null)
+  setUser()
   const initialSession = sessionGeneration
   // A slow navigation check must not block the first screen.
   api('GetNav').then(nav => {
-    if (initialSession === sessionGeneration && nav?.isLogin) {
+    if (initialSession !== sessionGeneration) return
+    sessionKnown = true
+    if (nav?.isLogin) {
       setUser(nav)
+      run(() => player.refreshUser())
       if (!$('#browse').hidden) navigate(route, false)
     }
   }).catch(() => {})

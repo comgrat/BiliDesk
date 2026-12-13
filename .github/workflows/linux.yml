@@ -35,6 +35,7 @@ jobs:
         run: bash packaging/linux/build.sh
       - name: Test packaged AppImage
         env:
+          CHECK_PUBLIC_VIDEO: '1'
           NODE_PATH: ${{ runner.temp }}/tools/node_modules
         run: xvfb-run -a -s "-screen 0 1600x1000x24" bash tests/linux/desktop.sh
       - uses: actions/upload-artifact@v7

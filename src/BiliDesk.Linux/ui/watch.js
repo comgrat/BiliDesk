@@ -1,7 +1,13 @@
 import { desk } from './bridge.js';
 
 // A single player frame stays mounted when the user browses another section.
-const api = (name, args) => desk.api(name, args);
+async function api(name, args) {
+  try {
+    return await desk.api(name, args);
+  } catch (error) {
+    throw Error(error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+  }
+}
 
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
@@ -120,6 +126,7 @@ export function createPlayer(root, ctx) {
 
   async function switchMode(command) {
     try {
+      if (command === 'fullscreen' && mode.mini) await desk.window('restore');
       updateMode(await desk.window(command));
     } catch (error) {
       ctx.toast(error.message);
@@ -165,11 +172,12 @@ export function createPlayer(root, ctx) {
       if (mode.fullscreen || mode.mini) switchMode(mode.mini ? 'restore' : 'exitFullscreen');
     },
     toggleMini,
+    refreshUser() { return session?.refreshUser(); },
     togglePlay() { session?.send({ type: 'togglePlay' }); },
     key(event) {
       if (!session || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
           !keyboard.has(event.code) || event.target?.matches?.('input,select,textarea,[contenteditable=true]')) return false;
-      if (event.code === 'Space' && event.target?.closest?.('button')) return false;
+      // A clicked episode button keeps focus. Space must still control playback.
       event.preventDefault();
       const frame = session.frame.contentWindow;
       frame.dispatchEvent(new frame.KeyboardEvent('keydown', { code: event.code, key: event.key }));
@@ -209,13 +217,30 @@ class WatchSession {
     this.main = el('div', 'watch-main', this.stage, this.info);
     this.layout = el('div', 'watch-layout', this.main, this.side);
     root.replaceChildren(this.layout);
-    this.playerReady = new Promise(resolve => { this.ready = resolve; });
+    this.playerReady = new Promise(resolve => {
+      this.ready = () => {
+        clearTimeout(this.frameDeadline);
+        this.loaded = true;
+        resolve();
+      };
+    });
+    this.waitForFrame();
     this.quality = this.live ? 10000 : ctx.settings().preferredQuality || 80;
     this.position = 0;
     this.streamId = 0;
     this.playing = false;
     this.relations = {};
     this.notify();
+  }
+
+  waitForFrame() {
+    this.frameDeadline = setTimeout(() => {
+      this.fail(Error('播放器初始化失败'), () => {
+        this.status.textContent = '正在加载…';
+        this.waitForFrame();
+        this.frame.src = '/player/player.html';
+      });
+    }, 12000);
   }
 
   matches(item) {
@@ -235,7 +260,7 @@ class WatchSession {
   }
 
   send(msg) {
-    if (!this.disposed) this.frame.contentWindow?.postMessage(msg, location.origin);
+    if (!this.disposed && this.loaded) this.frame.contentWindow?.postMessage(msg, location.origin);
   }
 
   dispose() {
@@ -303,12 +328,15 @@ class WatchSession {
     this.renderInfo();
     this.partButtons.forEach((b, index) => b.classList.toggle('selected', this.pages[index] === page));
     this.partButtons[this.pages.indexOf(page)]?.scrollIntoView({ block: 'nearest' });
+    this.quality = this.ctx.settings().preferredQuality || 80;
     this.loadStream(startTime);
     this.loadDanmaku(page);
     if (this.commentsAid !== this.aid) {
       this.commentsAid = this.aid;
-      this.relations = { isFollowingOwner: this.relations.isFollowingOwner };
-      this.renderStats();
+      if (this.series) {
+        this.relations = { isFollowingOwner: this.relations.isFollowingOwner };
+        this.renderStats();
+      }
       this.panels.comments.replaceChildren(discussion(this.ctx, this.aid));
       this.loadRelated();
       this.loadRelations();
@@ -496,6 +524,28 @@ class WatchSession {
     }
   }
 
+  async refreshUser() {
+    const { detail, page } = this;
+    if (!detail) return;
+    if (this.live || this.series) {
+      try {
+        const updated = this.live
+          ? await api('GetLiveRoomDetail', { roomId: detail.roomId })
+          : await api('GetBangumiSeasonDetail', { seasonId: detail.seasonId });
+        if (this.disposed) return;
+        this.relations.isFollowingOwner = this.live ? updated.isFollowing : updated.isFollowed;
+        this.renderStats();
+      } catch {
+        // Account updates shouldn't interrupt playback.
+      }
+    }
+    if (!this.live) await this.loadRelations();
+    // Retry unavailable login-gated streams, leaving playing media uninterrupted.
+    if (!this.disposed && this.page === page && this.status.childElementCount && (!this.live || detail.isLive)) {
+      this.loadStream(this.position);
+    }
+  }
+
   async act(name) {
     const { ctx, detail: d, aid, bvid, relations: r } = this;
     const follow = !r.isFollowingOwner;
@@ -517,7 +567,13 @@ class WatchSession {
     if (name === 'follow') {
       r.isFollowingOwner = follow;
       if (this.series) ctx.invalidateBangumi?.();
+      else {
+        ctx.invalidate?.('dynamic');
+        ctx.invalidate?.('space');
+        ctx.invalidate?.('live');
+      }
     }
+    if (name === 'later') ctx.invalidate?.('watchlater');
     if (name === 'like' || name === 'coin' || result.liked) {
       const liked = name === 'like' ? like : true;
       if (!!r.isLiked !== liked) d.likeCount = Number(d.likeCount) + (liked ? 1 : -1);
@@ -530,6 +586,7 @@ class WatchSession {
     if (result.favorited && !r.isFavorited) {
       d.favoriteCount = Number(d.favoriteCount) + 1;
       r.isFavorited = true;
+      ctx.invalidate?.('favorites');
     }
     this.renderStats();
   }
@@ -568,6 +625,7 @@ class WatchSession {
             this.detail.favoriteCount = Number(this.detail.favoriteCount) + (selected ? 1 : -1);
           }
           this.relations.isFavorited = selected;
+          ctx.invalidate?.('favorites');
           this.renderStats();
         }
         picker.hidden = true;
@@ -819,7 +877,7 @@ function discussion(ctx, aid) {
         const original = root || roots.get(rootRpid);
         if (original) {
           original.replyCount++;
-          original.previewReplies.push(created);
+          (original.previewReplies ??= []).push(created);
           refresh.get(original)?.();
         }
       }
@@ -865,7 +923,7 @@ function discussion(ctx, aid) {
         const paint = () => {
           renderLike();
           previews.replaceChildren();
-          for (const sub of comment.previewReplies.slice(0, 3)) {
+          for (const sub of (comment.previewReplies || []).slice(0, 3)) {
             const name = button(sub.authorName, () => ctx.space(sub.authorMid), 'watch-author');
             previews.append(el('div', '', name, '：', sub.message, button('回复', () => replyTo(sub, true))));
           }
