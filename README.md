@@ -1,9 +1,21 @@
-# BiliDesk — 极简剧场风 B 站原生 Windows 客户端（绿色免安装版）
+# BiliDesk — 极简剧场风 B 站桌面客户端
 
-解压后直接双击 `BiliDesk.exe` 即可运行（已内置 .NET 9 运行环境，无需额外安装运行库；仅需 Windows 10 / 11 自带的 WebView2）。
+从 [Releases](https://github.com/comgrat/BiliDesk/releases) 选择对应平台的文件。
+
+**Windows 10 / 11**　解压 `BiliDesk-win-x64-Portable.zip`，双击 `BiliDesk.exe`。已内置 .NET 9，需 WebView2。
+
+**Linux x86_64 预览版**　下载 `BiliDesk-linux-x86_64.AppImage` 和同名 `.sha256` 文件，在下载目录执行以下命令。
+
+```sh
+sha256sum -c BiliDesk-linux-x86_64.AppImage.sha256 &&
+chmod +x BiliDesk-linux-x86_64.AppImage &&
+./BiliDesk-linux-x86_64.AppImage
+```
+
+Linux 版内置 Electron 和 .NET 10，复用 Windows 版的 B 站接口、播放器和直播弹幕服务。无需 Wine。建议使用带中文字体的桌面环境。系统未提供 FUSE 时可加 `--appimage-extract-and-run` 启动。窗口置顶和定位取决于桌面环境。详见 [Linux 运行、构建和测试](packaging/linux/README.md)。
 
 ## 主要特性
-- **零扩展一步登录**：点击左下角账号区即可扫码秒登，或一键拉起官方 HTTPS 登录窗（短信/密码登录，登完自动同步并关闭）。登录凭证仅用 Windows DPAPI 加密存在本机 `%LocalAppData%\BiliDesk`，可放心使用。
+- **免扩展登录**：点击左下角账号区扫码，或打开官方 HTTPS 登录窗使用短信或密码登录。Windows 使用 DPAPI 加密登录凭据。Linux 使用系统密钥环加密保存，密钥环不可用时仅保留本次会话。
 - **清爽剧场 UI**：极简深色剧场风 / 清爽浅色风 / 跟随系统切换；自适应铺满网格、下滑自动加载、封面悬停快捷「+稍后再看」、首页/热门/动态/收藏/历史/UP 主空间全链路内存与磁盘缓存秒切。
 - **视频 & 直播全支持**：
   - 视频：原生 DASH 1080P/4K 播放、60fps Canvas 弹幕、真·一键三连、投币、指定收藏夹勾选、实时发弹幕与评论、UP 主个人空间主页；

@@ -46,13 +46,16 @@ async function test() {
   // GitHub-hosted runners can be geoblocked. Record a real guest playback
   // separately from the reproducible, network-independent release checks.
   if (process.env.CHECK_PUBLIC_VIDEO === '1') {
+    const decoded = async live => page.waitForFunction(expected => {
+      const doc = document.querySelector('#player iframe')?.contentDocument
+      const v = doc?.querySelector('video')
+      return doc?.getElementById('stage')?.classList.contains('live-mode') === expected &&
+        v?.currentTime > 1 && v.getVideoPlaybackQuality().totalVideoFrames > 0 && v.webkitAudioDecodedByteCount > 0
+    }, live, { timeout: 25000 })
     try {
       await page.fill('#searchInput', 'BV1xx411c7mD')
       await page.press('#searchInput', 'Enter')
-      await page.waitForFunction(() => {
-        const v = document.querySelector('#player iframe')?.contentDocument?.querySelector('video')
-        return v?.currentTime > 1 && v.getVideoPlaybackQuality().totalVideoFrames > 0 && v.webkitAudioDecodedByteCount > 0
-      }, undefined, { timeout: 25000 })
+      await decoded(false)
       console.log('Online guest playback on Linux: decoded video and audio')
     } catch {
       const status = await page.evaluate(() => [
@@ -61,6 +64,16 @@ async function test() {
       ].filter(Boolean).join(' '))
       console.warn('Online guest playback not confirmed:', status.slice(0, 160))
     }
+    try {
+      await page.click('#sidebar [data-page=live]')
+      await page.locator('#grid .card .cover').first().click()
+      await decoded(true)
+      console.log('Online guest live room on Linux: decoded video and audio')
+    } catch {
+      console.warn('Online live playback not confirmed')
+    }
+    // Only fixture-account screenshots may be uploaded.
+    await page.locator('#sidebar [data-page=home]').click()
   }
   await page.evaluate(() => window.desk.api('ClearCache'))
 

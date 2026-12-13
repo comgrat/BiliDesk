@@ -178,6 +178,7 @@ video {
   padding: 36px 24px 18px;
 }
 
+.stage.mini-mode.desktop-frame .top-bar,
 .stage.mini-mode .hide-in-mini,
 .stage.mini-mode #btnAudioOnly,
 .stage.mini-mode #btnSpeed,

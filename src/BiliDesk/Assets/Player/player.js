@@ -1918,6 +1918,8 @@
 
   // WebView2 on Windows, same-origin parent on Linux.
   const host = window.chrome?.webview;
+  // The Linux mini window already has a draggable title and restore button.
+  if (!host && window.parent !== window) stage.classList.add("desktop-frame");
   if (host || window.parent !== window) {
     (host || window).addEventListener("message", (event) => {
       if (!host && (event.source !== window.parent || event.origin !== location.origin)) return;

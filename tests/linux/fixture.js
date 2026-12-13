@@ -71,7 +71,7 @@ export const desk = {
     }
     if (name === 'ResolveVideoIdentifier') return args.rawInput.match(/BV[a-zA-Z0-9]{10}/)?.[0] || null
     if (name === 'SendComment') return { ...ok, rpid: String(nextReply++) }
-    if (name === 'PersistentLogin' || name === 'CancelExtension') return false
+    if (['PersistentLogin', 'CancelExtension', 'CancelQr'].includes(name)) return false
     // Ignore pre-fixture guest feeds from the initial native smoke test.
     if (name === 'ReadCache' && !data.GetNav.isLogin) return null
     if (Object.hasOwn(data, name)) return structuredClone(data[name])

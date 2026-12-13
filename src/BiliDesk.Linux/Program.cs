@@ -7,15 +7,18 @@ using BiliDesk.Models;
 using BiliDesk.Services;
 using QRCoder;
 
-// JSON lines over private stdin/stdout. No account or RPC endpoints on the media port.
+// JSON lines over private stdin/stdout. The media port never handles desktop RPC.
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new IdConverter() } };
 void Send(object message) => Console.WriteLine(JsonSerializer.Serialize(message, json));
 
 using var api = new BiliApiService();
+// Polling a pending QR code must not overwrite an existing session's cookies.
+QrAttempt? qrAttempt = null;
+void CancelQr() => Interlocked.Exchange(ref qrAttempt, null)?.Api.Dispose();
 using var media = new LocalMediaServer { DesktopToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) };
 using var desk = new DeskApi(api, media);
-var store = new CredentialStore(session => Send(new { save = session }));
+var store = new CredentialStore(session => { CancelQr(); Send(new { save = session }); });
 var auth = new ExternalAuthService(api, store, media);
 auth.AuthSucceeded += user => Send(new { login = user });
 media.Start();
@@ -26,6 +29,7 @@ while (Console.ReadLine() is { } line)
     var request = JsonSerializer.Deserialize<Request>(line, json)!;
     _ = Dispatch(request);
 }
+CancelQr();
 
 async Task Dispatch(Request request)
 {
@@ -48,6 +52,7 @@ async Task Dispatch(Request request)
                 result = await api.GetNavAsync(ct);
                 break;
             case "Logout":
+                CancelQr();
                 auth.CancelPendingAuth();
                 api.ClearCookies();
                 result = true;
@@ -60,6 +65,10 @@ async Task Dispatch(Request request)
                 auth.CancelPendingAuth();
                 result = true;
                 break;
+            case "CancelQr":
+                CancelQr();
+                result = true;
+                break;
             case "ManualLogin":
             case "OfficialSession":
                 var (ok, message, nav) = method == "ManualLogin"
@@ -69,18 +78,27 @@ async Task Dispatch(Request request)
                 result = nav;
                 break;
             case "GenerateQrCode":
-                var qr = await api.GenerateQrCodeAsync(ct) ?? throw new InvalidOperationException("二维码获取失败");
+                var fresh = new QrAttempt();
+                Interlocked.Exchange(ref qrAttempt, fresh)?.Api.Dispose();
+                var qr = await fresh.Api.GenerateQrCodeAsync(ct) ?? throw new InvalidOperationException("二维码获取失败");
+                fresh.Key = qr.QrCodeKey;
                 using (var generator = new QRCodeGenerator())
                 using (var data = generator.CreateQrCode(qr.Url, QRCodeGenerator.ECCLevel.Q))
                 using (var png = new PngByteQRCode(data))
                     result = new { image = "data:image/png;base64," + Convert.ToBase64String(png.GetGraphic(8)), qr.QrCodeKey };
                 break;
             case "PollQrCode":
-                var poll = await api.PollQrCodeAsync(args.GetProperty("qrcodeKey").GetString()!, ct);
+                var key = args.GetProperty("qrcodeKey").GetString();
+                var pending = qrAttempt ?? throw new InvalidOperationException("二维码已失效");
+                if (string.IsNullOrEmpty(key) || key != pending.Key) throw new InvalidOperationException("二维码已失效");
+                var poll = await pending.Api.PollQrCodeAsync(key, ct);
                 if (poll.State == QrPollState.Success)
                 {
-                    if (!(await api.GetNavAsync(ct)).IsLogin) throw new InvalidOperationException("登录未完成，请重试");
-                    store.SaveSession(api.ExportSession(poll.RefreshToken));
+                    if (!(await pending.Api.GetNavAsync(ct)).IsLogin || pending != qrAttempt)
+                        throw new InvalidOperationException("登录未完成，请重试");
+                    var session = pending.Api.ExportSession(poll.RefreshToken);
+                    api.ApplySession(session);
+                    store.SaveSession(session);
                 }
                 result = new { poll.State, poll.Message };
                 break;
@@ -104,6 +122,12 @@ async Task Dispatch(Request request)
 }
 
 internal record Request(int Id, string Method, JsonElement Args);
+
+internal sealed class QrAttempt
+{
+    public BiliApiService Api { get; } = new();
+    public string? Key { get; set; }
+}
 
 // Comment IDs and media identifiers can exceed Number.MAX_SAFE_INTEGER.
 internal sealed class IdConverter : JsonConverter<long>

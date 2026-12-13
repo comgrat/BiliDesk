@@ -727,6 +727,7 @@ $('#logout').onclick = event => run(logout, event.currentTarget)
 $('#closeLogin').onclick = () => loginDialog.close()
 loginDialog.onclose = () => {
   qrGeneration++
+  api('CancelQr').catch(() => {})
   $('#refreshQr').replaceChildren()
   $('#importCookie').reset()
   if (extensionPending) api('CancelExtension').catch(() => {})
