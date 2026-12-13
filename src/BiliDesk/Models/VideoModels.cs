@@ -79,6 +79,7 @@ public sealed class VideoDetail
     public long FavoriteCount { get; set; }
     public long CoinCount { get; set; }
     public long LikeCount { get; set; }
+    public long ShareCount { get; set; }
 
     public bool IsBangumi { get; set; }
     public long SeasonId { get; set; }
@@ -87,7 +88,7 @@ public sealed class VideoDetail
     public List<VideoPageItem> Pages { get; set; } = [];
 }
 
-public sealed class VideoPageItem
+public sealed partial class VideoPageItem : ObservableObject
 {
     public long Cid { get; set; }
     public int Page { get; set; }
@@ -100,6 +101,8 @@ public sealed class VideoPageItem
     public string Bvid { get; set; } = string.Empty;
     public string Badge { get; set; } = string.Empty;
     public string CustomDisplayTitle { get; set; } = string.Empty;
+
+    [ObservableProperty] private bool _isCurrent;
 
     public string DurationText => VideoCard.FormatDuration(DurationSeconds);
     public string DisplayTitle => !string.IsNullOrWhiteSpace(CustomDisplayTitle)

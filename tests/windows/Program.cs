@@ -99,6 +99,7 @@ internal static class Program
 
         CheckSurface("video", "player", video, live, "PlayerHost");
         CheckSurface("live", "liveplayer", live, video, "LivePlayerHost");
+        CheckPlayerInteractions(video, live, vm, Layout);
         var back = Descendants(window).OfType<Button>()
             .Where(b => Descendants(b).OfType<TextBlock>().Any(t => t.Text == "返回主窗")).Single();
         Check(back.Command == vm.ToggleMiniPlayerCommand, "The mini title bar has a restore action");
@@ -150,6 +151,97 @@ internal static class Program
         }
         panel.Children.Remove(button);
         Console.WriteLine("PASS WPF routed Space/K shortcuts and text input");
+    }
+
+    private static void CheckPlayerInteractions(PlayerView video, LivePlayerView live, MainViewModel vm, Action layout)
+    {
+        vm.ActiveMediaKind = "video";
+        vm.ActiveSection = "player";
+        vm.PlayerVm.Detail = new VideoDetail
+        {
+            Aid = 1,
+            Bvid = "BV1xx411c7mD",
+            Title = "Test Video",
+            LikeCount = 100,
+            CoinCount = 50,
+            FavoriteCount = 25,
+            ShareCount = 12
+        };
+        layout();
+
+        var likeBtn = (Button)video.FindName("LikeActionButton");
+        var coinBtn = (Button)video.FindName("CoinActionButton");
+        var favBtn = (Button)video.FindName("FavoriteActionButton");
+        var shareBtn = (Button)video.FindName("ShareActionButton");
+        var tripleBtn = (Button)video.FindName("TripleActionButton");
+        var sharePanel = (Border)video.FindName("SharePanel");
+
+        var likeOffBg = likeBtn.Background;
+        var coinOffBg = coinBtn.Background;
+        var favOffBg = favBtn.Background;
+        var tripleOffBg = tripleBtn.Background;
+
+        vm.PlayerVm.IsLiked = true;
+        vm.PlayerVm.IsCoined = true;
+        vm.PlayerVm.IsFavorited = true;
+        layout();
+
+        Check(!Equals(likeBtn.Background, likeOffBg), "Like button changes color when liked");
+        Check(!Equals(coinBtn.Background, coinOffBg), "Coin button changes color when coined");
+        Check(!Equals(favBtn.Background, favOffBg), "Favorite button changes color when favorited");
+        Check(vm.PlayerVm.IsTripled && !Equals(tripleBtn.Background, tripleOffBg), "Triple button reflects completed state");
+        Check(sharePanel.Visibility == Visibility.Collapsed, "Share panel starts collapsed");
+        Check(vm.PlayerVm.ActiveSideTab == "related", "Single video defaults to YouTube related tab");
+        Check(!vm.PlayerVm.IsDescriptionExpanded && vm.PlayerVm.DescriptionToggleLabel == "展开全部", "Description starts collapsed");
+
+        vm.PlayerVm.ToggleDescriptionCommand.Execute(null);
+        layout();
+        Check(vm.PlayerVm.IsDescriptionExpanded && vm.PlayerVm.DescriptionToggleLabel == "收起简介", "Description expands cleanly");
+
+        vm.PlayerVm.ToggleSharePanelCommand.Execute(null);
+        layout();
+        Check(sharePanel.Visibility == Visibility.Visible, "Share button opens share drawer");
+        Check(!Equals(shareBtn.Background, likeOffBg), "Share button highlights while open");
+        Check(vm.PlayerVm.IsDescriptionExpanded, "Opening share drawer keeps YouTube description card expanded");
+        vm.PlayerVm.CloseSharePanelCommand.Execute(null);
+        vm.PlayerVm.ToggleDescriptionCommand.Execute(null);
+        layout();
+        Check(!vm.PlayerVm.IsDescriptionExpanded, "Description collapses cleanly");
+
+        // Verify sidebar tab switching & collapse toggle
+        vm.PlayerVm.SwitchSideTabCommand.Execute("danmaku");
+        Check(vm.PlayerVm.ActiveSideTab == "danmaku", "Switches to danmaku list tab");
+        vm.PlayerVm.ToggleSidePanelCommand.Execute(null);
+        Check(!vm.PlayerVm.IsSidePanelOpen && vm.PlayerVm.SidePanelToggleLabel == "展开侧栏", "Sidebar collapses");
+        vm.PlayerVm.ToggleSidePanelCommand.Execute(null);
+        Check(vm.PlayerVm.IsSidePanelOpen && vm.PlayerVm.SidePanelToggleLabel == "收起侧栏", "Sidebar restores");
+
+        // Verify comment reply target banner and clear
+        var sampleComment = new CommentItem { Rpid = 101, AuthorName = "Tester", Message = "Hello" };
+        vm.PlayerVm.StartReplyToCommentCommand.Execute(sampleComment);
+        Check(vm.PlayerVm.HasReplyTarget && vm.PlayerVm.ReplyTargetBanner.Contains("Tester"), "Sets reply target banner");
+        vm.PlayerVm.ClearReplyTargetCommand.Execute(null);
+        Check(!vm.PlayerVm.HasReplyTarget, "Clears reply target banner");
+
+        vm.ActiveMediaKind = "live";
+        vm.ActiveSection = "liveplayer";
+        layout();
+        var liveShareBtn = (Button)live.FindName("LiveShareButton");
+        Check(liveShareBtn is not null, "Live player has share button");
+        vm.LivePlayerVm.ToggleSharePanelCommand.Execute(null);
+        layout();
+        Check(vm.LivePlayerVm.IsSharePanelOpen, "Live share drawer toggles cleanly");
+        vm.LivePlayerVm.CloseSharePanelCommand.Execute(null);
+        vm.LivePlayerVm.ToggleChatPanelCommand.Execute(null);
+        Check(!vm.LivePlayerVm.IsChatPanelOpen, "Live chat card collapses");
+        vm.LivePlayerVm.ToggleChatPanelCommand.Execute(null);
+        Check(vm.LivePlayerVm.IsChatPanelOpen, "Live chat card restores");
+        vm.LivePlayerVm.ChatConnectionState = "connected";
+        Check(vm.LivePlayerVm.ChatStatusText == "弹幕已连接" && vm.LivePlayerVm.IsChatConnected, "Live chat connected status");
+        vm.ActiveSection = "home";
+        vm.CloseBackgroundMediaCommand.Execute(null);
+        layout();
+        Console.WriteLine("PASS WPF triple-action active colors, YouTube layout interactions, and video/live share buttons");
     }
 
     private static void Check(bool ok, string context)

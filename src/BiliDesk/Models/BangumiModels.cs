@@ -97,6 +97,7 @@ public sealed class BangumiSeasonDetail
     public long CoinCount { get; set; }
     public long LikeCount { get; set; }
     public long ReplyCount { get; set; }
+    public long ShareCount { get; set; }
     public bool IsFollowed { get; set; }
     public int FollowStatus { get; set; }
     public long LastWatchedEpId { get; set; }

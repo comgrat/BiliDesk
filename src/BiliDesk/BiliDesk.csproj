@@ -8,7 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>BiliDesk</AssemblyName>
     <RootNamespace>BiliDesk</RootNamespace>
-    <Version>0.2.1</Version>
+    <Version>0.2.2</Version>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <Authors>BiliDesk</Authors>
     <Description>Redesigned lightweight native WPF desktop client for Bilibili</Description>

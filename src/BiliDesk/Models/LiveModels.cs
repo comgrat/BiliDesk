@@ -81,6 +81,7 @@ public sealed class LiveChatMessage
     public bool IsSuperChat { get; set; }
     public int SuperChatPrice { get; set; }
     public bool IsSystem { get; set; }
+    public bool IsSelf { get; set; }
 
     public bool HasMedal => !string.IsNullOrWhiteSpace(MedalName);
     public string MedalBadge => HasMedal ? $"{MedalName} {MedalLevel}" : string.Empty;

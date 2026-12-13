@@ -367,50 +367,67 @@ public sealed partial class BiliApiService
 
     public async Task<LiveDanmuHostInfo?> GetLiveDanmuInfoAsync(long realRoomId, CancellationToken ct = default)
     {
-        try
+        var referer = $"https://live.bilibili.com/{realRoomId}";
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            using var doc = await GetWbiJsonAsync(
-                "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo",
-                new Dictionary<string, string>
-                {
-                    ["id"] = realRoomId.ToString(),
-                    ["type"] = "0"
-                },
-                ct,
-                isLive: true);
-
-            if (GetInt32(doc.RootElement, "code") == 0
-                && doc.RootElement.TryGetProperty("data", out var data)
-                && data.ValueKind == JsonValueKind.Object)
+            try
             {
-                var info = new LiveDanmuHostInfo
-                {
-                    Token = GetString(data, "token")
-                };
-
-                if (data.TryGetProperty("host_list", out var hosts) && hosts.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var h in hosts.EnumerateArray())
+                if (attempt == 1) InvalidateWbiKeys();
+                using var doc = await GetWbiJsonAsync(
+                    "https://api.live.bilibili.com/xlive/web-room/v1/index/getDanmuInfo",
+                    new Dictionary<string, string>
                     {
-                        var host = GetString(h, "host");
-                        var port = GetInt32(h, "wss_port");
-                        if (!string.IsNullOrEmpty(host))
+                        ["id"] = realRoomId.ToString(),
+                        ["type"] = "0",
+                        ["web_location"] = "444.8"
+                    },
+                    ct,
+                    isLive: true,
+                    liveReferer: referer);
+
+                if (GetInt32(doc.RootElement, "code") == 0
+                    && doc.RootElement.TryGetProperty("data", out var data)
+                    && data.ValueKind == JsonValueKind.Object)
+                {
+                    var info = new LiveDanmuHostInfo
+                    {
+                        Token = GetString(data, "token")
+                    };
+
+                    var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    if (data.TryGetProperty("host_list", out var hosts) && hosts.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var h in hosts.EnumerateArray())
                         {
-                            info.Hosts.Add((host, port > 0 ? port : 443));
+                            var host = GetString(h, "host");
+                            var port = GetInt32(h, "wss_port");
+                            if (!string.IsNullOrEmpty(host))
+                            {
+                                var actualPort = port > 0 ? port : 443;
+                                if (seen.Add($"{host}:{actualPort}"))
+                                {
+                                    info.Hosts.Add((host, actualPort));
+                                }
+                            }
                         }
                     }
-                }
 
-                if (info.Hosts.Count == 0)
-                {
-                    info.Hosts.Add(("broadcastlv.chat.bilibili.com", 443));
+                    // Always keep standard port-443 endpoint as fallback in case port 2245 is blocked by proxy/firewall
+                    if (seen.Add("broadcastlv.chat.bilibili.com:443"))
+                    {
+                        info.Hosts.Add(("broadcastlv.chat.bilibili.com", 443));
+                    }
+                    return info;
                 }
-                return info;
             }
-        }
-        catch
-        {
-            // Fallback to default public broadcast server
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                // Retry once with refreshed WBI keys, then fall back below
+            }
         }
 
         return new LiveDanmuHostInfo
@@ -420,16 +437,80 @@ public sealed partial class BiliApiService
         };
     }
 
+    public async Task<List<LiveChatMessage>> GetLiveDanmuHistoryAsync(long realRoomId, CancellationToken ct = default)
+    {
+        var list = new List<LiveChatMessage>();
+        try
+        {
+            await EnsureGuestCookiesAsync(ct);
+            using var req = CreateLiveRequest(
+                HttpMethod.Get,
+                $"https://api.live.bilibili.com/xlive/web-room/v1/dM/gethistory?roomid={realRoomId}",
+                $"https://live.bilibili.com/{realRoomId}");
+            using var resp = await _http.SendAsync(req, ct);
+            if (!resp.IsSuccessStatusCode) return list;
+
+            using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+            if (GetInt32(doc.RootElement, "code") != 0
+                || !doc.RootElement.TryGetProperty("data", out var data)
+                || data.ValueKind != JsonValueKind.Object
+                || !data.TryGetProperty("room", out var roomArr)
+                || roomArr.ValueKind != JsonValueKind.Array)
+            {
+                return list;
+            }
+
+            foreach (var item in roomArr.EnumerateArray())
+            {
+                var text = GetString(item, "text");
+                if (string.IsNullOrWhiteSpace(text)) continue;
+
+                var userName = GetString(item, "nickname");
+                if (string.IsNullOrWhiteSpace(userName)) userName = "观众";
+
+                string medalName = string.Empty;
+                int medalLevel = 0;
+                if (item.TryGetProperty("medal", out var medal) && medal.ValueKind == JsonValueKind.Array && medal.GetArrayLength() >= 2)
+                {
+                    if (medal[0].TryGetInt32(out var ml)) medalLevel = ml;
+                    medalName = medal[1].ValueKind == JsonValueKind.String ? medal[1].GetString() ?? string.Empty : string.Empty;
+                }
+
+                list.Add(new LiveChatMessage
+                {
+                    UserName = userName,
+                    Content = text,
+                    ColorHex = "#FFFFFF",
+                    MedalName = medalName,
+                    MedalLevel = medalLevel
+                });
+            }
+        }
+        catch
+        {
+            // Non-fatal: history is optional warm-up before WebSocket traffic arrives
+        }
+        return list;
+    }
+
     public async Task<(bool Ok, string Message)> SendLiveDanmakuAsync(long realRoomId, string message, CancellationToken ct = default)
     {
         var csrf = GetCookieValue("bili_jct");
         if (string.IsNullOrEmpty(csrf)) return (false, "请先登录 B 站账号再发弹幕");
 
-        using var req = CreateLiveRequest(HttpMethod.Post, "https://api.live.bilibili.com/msg/send");
+        var trimmed = message.Trim();
+        if (string.IsNullOrEmpty(trimmed)) return (false, "请输入弹幕内容");
+
+        await EnsureGuestCookiesAsync(ct);
+
+        using var req = CreateLiveRequest(
+            HttpMethod.Post,
+            "https://api.live.bilibili.com/msg/send",
+            $"https://live.bilibili.com/{realRoomId}");
         req.Content = new FormUrlEncodedContent(new Dictionary<string, string>
         {
             ["bubble"] = "0",
-            ["msg"] = message.Trim(),
+            ["msg"] = trimmed,
             ["color"] = "16777215",
             ["mode"] = "1",
             ["fontsize"] = "25",
@@ -439,12 +520,46 @@ public sealed partial class BiliApiService
             ["csrf_token"] = csrf
         });
 
-        using var resp = await _http.SendAsync(req, ct);
-        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-        var code = GetInt32(doc.RootElement, "code");
-        var msg = GetString(doc.RootElement, "msg");
-        if (string.IsNullOrEmpty(msg)) msg = GetString(doc.RootElement, "message");
-        return code == 0 ? (true, "弹幕已发送") : (false, string.IsNullOrEmpty(msg) ? $"发送失败 ({code})" : msg);
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            var raw = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                return (false, $"发送失败 (HTTP {(int)resp.StatusCode})");
+            }
+
+            using var doc = JsonDocument.Parse(raw);
+            var code = GetInt32(doc.RootElement, "code");
+            var msg = GetString(doc.RootElement, "msg");
+            if (string.IsNullOrEmpty(msg)) msg = GetString(doc.RootElement, "message");
+
+            if (code == 0)
+            {
+                // Bilibili returns code=0 with special msg codes when a live message is silently dropped/filtered
+                return msg.ToLowerInvariant() switch
+                {
+                    "" or "0" or "ok" => (true, "弹幕已发送"),
+                    "f" => (false, "弹幕触发直播间风控或屏蔽词，未能发出"),
+                    "k" => (false, "弹幕包含屏蔽词，未能发出"),
+                    "fire" => (false, "发言过于频繁，请稍后再试"),
+                    "max limit" => (false, "弹幕字数超出当前直播间限制"),
+                    "msg repeat" => (false, "请勿短时间内重复发送相同弹幕"),
+                    "msg in 1s" => (false, "发送太快了，请稍等 1 秒"),
+                    _ => (false, msg)
+                };
+            }
+
+            return (false, string.IsNullOrEmpty(msg) ? $"发送失败 ({code})" : msg);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return (false, $"发送弹幕失败：{ex.Message}");
+        }
     }
 
     public static long? TryExtractLiveRoomId(string rawInput)
@@ -460,10 +575,10 @@ public sealed partial class BiliApiService
         return null;
     }
 
-    private static HttpRequestMessage CreateLiveRequest(HttpMethod method, string url)
+    private static HttpRequestMessage CreateLiveRequest(HttpMethod method, string url, string? referer = null)
     {
         var req = new HttpRequestMessage(method, url);
-        req.Headers.Referrer = new Uri("https://live.bilibili.com/");
+        req.Headers.Referrer = new Uri(string.IsNullOrWhiteSpace(referer) ? "https://live.bilibili.com/" : referer);
         req.Headers.TryAddWithoutValidation("Origin", "https://live.bilibili.com");
         return req;
     }

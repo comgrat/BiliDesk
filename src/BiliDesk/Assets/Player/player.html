@@ -88,12 +88,20 @@
                 <input id="dmEnabled" type="checkbox" checked />
               </div>
               <div class="pop-row">
-                <span>弹幕透明度</span>
+                <span>弹幕透明度 <em id="dmOpacityVal" class="pop-val">85%</em></span>
                 <input id="dmOpacity" type="range" min="0.2" max="1" step="0.05" value="0.85" />
               </div>
               <div class="pop-row">
-                <span>弹幕字号</span>
+                <span>弹幕字号 <em id="dmScaleVal" class="pop-val">1.0x</em></span>
                 <input id="dmScale" type="range" min="0.7" max="1.4" step="0.1" value="1.0" />
+              </div>
+              <div class="pop-row">
+                <span>描边样式</span>
+                <select id="dmStroke">
+                  <option value="heavy" selected>重墨描边</option>
+                  <option value="standard">标准描边</option>
+                  <option value="shadow">立体投影</option>
+                </select>
               </div>
               <div class="pop-row">
                 <span>显示区域</span>

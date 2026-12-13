@@ -9,6 +9,7 @@
     <helpers:EqualityToBoolConverter x:Key="EqToBool" />
     <helpers:EqualityToVisibilityConverter x:Key="EqToVis" />
     <helpers:CountToVisibilityConverter x:Key="CountToVis" />
+    <helpers:MultiplyDoubleConverter x:Key="MultiplyDouble" />
 
     <!-- Base Window Font (inherits naturally without overriding icon controls) -->
     <Style TargetType="{x:Type Window}">

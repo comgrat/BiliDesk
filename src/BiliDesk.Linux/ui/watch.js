@@ -26,12 +26,20 @@ function button(text, click, cls = '', title = '') {
 
 // Paths shared with Styles/Icons.xaml.
 const paths = {
-  like: 'M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z',
+  like: 'M23,10C23,8.89 22.1,8 21,8H14.68L15.64,3.43C15.66,3.33 15.67,3.22 15.67,3.11C15.67,2.7 15.5,2.32 15.23,2.05L14.17,1L7.59,7.58C7.22,7.95 7,8.45 7,9V19A2,2 0 0,0 9,21H18C18.83,21 19.54,20.5 19.84,19.78L22.86,12.73C22.95,12.5 23,12.26 23,12V10M1,21H5V9H1V21Z',
+  heart: 'M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z',
   coin: 'M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4M11,7V9H9V11H11V17H13V11H15V9H13V7H11Z',
   favorite: 'M12,17.27L18.18,21L16.54,13.97L22,9.24L14.81,8.62L12,2L9.19,8.62L2,9.24L7.45,13.97L5.82,21L12,17.27Z',
+  share: 'M18,16.08C17.24,16.08 16.56,16.38 16.04,16.85L8.91,12.7C8.96,12.47 9,12.24 9,12C9,11.76 8.96,11.53 8.91,11.3L15.96,7.19C16.5,7.69 17.21,8 18,8A3,3 0 0,0 21,5A3,3 0 0,0 18,2A3,3 0 0,0 15,5C15,5.24 15.04,5.47 15.09,5.7L8.04,9.81C7.5,9.31 6.79,9 6,9A3,3 0 0,0 3,12A3,3 0 0,0 6,15C6.79,15 7.5,14.69 8.04,14.19L15.16,18.34C15.11,18.55 15.08,18.77 15.08,19C15.08,20.61 16.39,21.91 18,21.91C19.61,21.91 20.92,20.61 20.92,19A2.92,2.92 0 0,0 18,16.08Z',
   triple: 'M11,21H10L11,14H7.5C6.92,14 6.67,13.68 6.86,13.2L13,3H14L13,10H16.5C17.08,10 17.33,10.32 17.14,10.8L11,21Z',
+  check: 'M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z',
   mini: 'M19,11H11V17H19V11M23,19V5C23,3.88 22.1,3 21,3H3A2,2 0 0,0 1,5V19A2,2 0 0,0 3,21H21A2,2 0 0,0 23,19M21,19H3V5H21V19Z',
-  reload: 'M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z'
+  reload: 'M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z',
+  later: 'M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4M11,7V13L16.2,16.1L17,14.9L12.5,12.2V7H11Z',
+  description: 'M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z',
+  sidebar: 'M4,5H20A1,1 0 0,1 21,6V18A1,1 0 0,1 20,19H4A1,1 0 0,1 3,18V6A1,1 0 0,1 4,5M15,7V17H19V7H15M5,7V17H13V7H5Z',
+  copy: 'M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z',
+  open: 'M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z'
 };
 
 function icon(name) {
@@ -220,10 +228,15 @@ class WatchSession {
     this.status = el('div', 'watch-status', '正在加载…');
     this.status.setAttribute('role', 'status');
     this.info = el('div', 'watch-info');
+    this.commentsHost = el('div', 'watch-comments');
+    this.commentsHost.hidden = this.live;
     this.side = el('div', 'watch-side');
     this.stage = el('div', 'watch-stage', this.frame, this.status);
-    this.main = el('div', 'watch-main', this.stage, this.info);
-    this.layout = el('div', 'watch-layout', this.main, this.side);
+    // Keep ONLY stage + danmaku form inside .watch-main (preserves .watch-main .watch-form uniqueness)
+    this.main = el('div', 'watch-main', this.stage);
+    this.below = el('div', 'watch-below', this.info, this.commentsHost);
+    this.primary = el('div', 'watch-primary', this.main, this.below);
+    this.layout = el('div', 'watch-layout' + (this.live ? ' is-live' : ''), this.primary, this.side);
     root.append(this.layout);
     this.playerReady = new Promise(resolve => {
       this.ready = () => {
@@ -238,6 +251,7 @@ class WatchSession {
     this.streamId = 0;
     this.playing = false;
     this.relations = {};
+    this.recentSelfChat = [];
     this.notify();
   }
 
@@ -269,6 +283,22 @@ class WatchSession {
 
   send(msg) {
     if (!this.disposed && this.loaded) this.frame.contentWindow?.postMessage(msg, location.origin);
+  }
+
+  updateSidebarButton() {
+    const btn = this.actions?.sidebar;
+    if (!btn) return;
+    const open = !this.side.hidden;
+    btn.setAttribute('aria-pressed', String(open));
+    btn.replaceChildren(icon('sidebar'), open
+      ? (this.live ? '收起聊天室' : '收起侧栏')
+      : (this.live ? '展开聊天室' : '展开侧栏'));
+  }
+
+  toggleSidebar() {
+    this.side.hidden = !this.side.hidden;
+    this.layout.classList.toggle('side-collapsed', this.side.hidden);
+    this.updateSidebarButton();
   }
 
   dispose() {
@@ -345,7 +375,9 @@ class WatchSession {
         this.relations = { isFollowingOwner: this.relations.isFollowingOwner };
         this.renderStats();
       }
-      this.panels.comments.replaceChildren(discussion(this.ctx, this.aid));
+      this.commentsHost.replaceChildren(discussion(this.ctx, this.aid, this.detail?.replyCount, () => {
+        this.commentsHost.scrollIntoView({ block: 'start' });
+      }));
       this.loadRelated();
       this.loadRelations();
     }
@@ -372,7 +404,8 @@ class WatchSession {
           settings: {
             volume: settings.defaultVolume, playbackRate: this.live ? 1 : settings.defaultPlaybackRate,
             danmakuEnabled: settings.danmakuEnabled, danmakuOpacity: settings.danmakuOpacity,
-            danmakuScale: settings.danmakuScale, danmakuArea: settings.danmakuAreaRatio
+            danmakuScale: settings.danmakuScale, danmakuArea: settings.danmakuAreaRatio,
+            danmakuStroke: settings.danmakuStroke || 'heavy'
           }
         }
       });
@@ -398,7 +431,8 @@ class WatchSession {
         break;
       case 'settingsChanged': {
         const map = { volume: 'defaultVolume', playbackRate: 'defaultPlaybackRate', danmakuArea: 'danmakuAreaRatio',
-          danmakuEnabled: 'danmakuEnabled', danmakuScale: 'danmakuScale', danmakuOpacity: 'danmakuOpacity' };
+          danmakuEnabled: 'danmakuEnabled', danmakuScale: 'danmakuScale', danmakuOpacity: 'danmakuOpacity',
+          danmakuStroke: 'danmakuStroke' };
         const patch = {};
         for (const [key, setting] of Object.entries(map)) {
           if (key in msg && !(this.live && key === 'playbackRate')) patch[setting] = msg[key];
@@ -420,7 +454,7 @@ class WatchSession {
         this.loadStream();
         break;
       case 'toggleSidebar':
-        this.side.hidden = !this.side.hidden;
+        this.toggleSidebar();
         break;
       case 'ended':
         if (this.page) this.select(this.pages[this.pages.indexOf(this.page) + 1]);
@@ -429,19 +463,24 @@ class WatchSession {
   }
 
   tabs() {
-    const bar = el('div', 'watch-tabs');
+    const track = el('div', 'watch-tabs-track');
+    const bar = el('div', 'watch-tabs', track);
     this.panels = {};
-    const labels = { parts: '选集', comments: '评论', danmaku: '弹幕', related: '相关推荐' };
+    const labels = {
+      parts: '选集 (' + this.pages.length + ')',
+      related: '相关推荐',
+      danmaku: '弹幕列表'
+    };
     this.side.replaceChildren(bar);
     const activate = key => {
-      for (const tab of bar.children) tab.setAttribute('aria-pressed', String(tab.dataset.tab === key));
+      for (const tab of track.children) tab.setAttribute('aria-pressed', String(tab.dataset.tab === key));
       for (const [name, panel] of Object.entries(this.panels)) panel.hidden = name !== key;
     };
     for (const [key, label] of Object.entries(labels)) {
       const tab = button(label, () => activate(key));
       tab.dataset.tab = key;
       tab.hidden = key === 'parts' && this.pages.length <= 1;
-      bar.append(tab);
+      track.append(tab);
       const panel = el('div', 'watch-panel watch-' + key);
       this.panels[key] = panel;
       this.side.append(panel);
@@ -454,7 +493,7 @@ class WatchSession {
       this.panels.parts.append(entry);
       return entry;
     });
-    activate(this.pages.length > 1 ? 'parts' : 'comments');
+    activate(this.pages.length > 1 ? 'parts' : 'related');
   }
 
   danmakuRow(seconds, text) {
@@ -473,6 +512,7 @@ class WatchSession {
       if (page !== this.page || this.disposed) return;
       const items = rows.map(d => ({ t: d.timeSeconds, m: d.mode, s: d.fontSize, c: d.hexColor, text: d.content }));
       this.send({ type: 'danmaku', items });
+      if (this.dmBadge) this.dmBadge.textContent = items.length ? '已装填 ' + items.length + ' 条弹幕' : '实时弹幕';
       hint.textContent = items.length ? '点击任意弹幕可跳转到对应时间点' : '暂无弹幕';
       for (const d of items.slice(0, 400)) panel.append(this.danmakuRow(d.t, d.text));
     } catch (error) {
@@ -547,6 +587,10 @@ class WatchSession {
         // Account updates shouldn't interrupt playback.
       }
     }
+    if (this.live && detail.isLive && this.reconnectChat) {
+      // Reconnect live danmaku WebSocket with the newly authenticated UID
+      this.reconnectChat();
+    }
     if (!this.live) await this.loadRelations();
     // Retry unavailable login-gated streams, leaving playing media uninterrupted.
     if (!this.disposed && this.page === page && this.status.childElementCount && (!this.live || detail.isLive)) {
@@ -599,6 +643,13 @@ class WatchSession {
     this.renderStats();
   }
 
+  closeDrawers(except = null) {
+    for (const key of ['picker', 'shareDrawer']) {
+      if (this[key] && this[key] !== except) this[key].hidden = true;
+    }
+    if (this.actions?.share) this.actions.share.setAttribute('aria-pressed', String(!!(this.shareDrawer && !this.shareDrawer.hidden)));
+  }
+
   async favorite() {
     const { ctx, aid, picker } = this;
     if (!requireLogin(ctx)) return;
@@ -606,6 +657,7 @@ class WatchSession {
       picker.hidden = true;
       return;
     }
+    this.closeDrawers(picker);
     picker.hidden = false;
     picker.textContent = '正在加载收藏夹…';
     try {
@@ -638,9 +690,11 @@ class WatchSession {
         }
         picker.hidden = true;
       }, 'primary');
-      picker.replaceChildren(el('strong', '', fields.length ? '选择要加入的收藏夹' : '暂无收藏夹'),
-        ...fields.map(({ folder, check }) => el('label', '', check, folder.displayTitle)),
-        save, button('取消', () => { picker.hidden = true; }));
+      const head = el('div', 'watch-drawer-head',
+        el('strong', '', fields.length ? '选择要加入的收藏夹' : '暂无收藏夹'),
+        el('div', 'watch-drawer-actions', save, button('取消', () => { picker.hidden = true; })));
+      const grid = el('div', 'watch-picker-grid', ...fields.map(({ folder, check }) => el('label', '', check, folder.displayTitle)));
+      picker.replaceChildren(head, grid);
     } catch (error) {
       picker.hidden = true;
       ctx.toast(error.message);
@@ -649,20 +703,42 @@ class WatchSession {
 
   renderStats() {
     const { detail: d, actions: buttons, relations: rel } = this;
-    buttons.follow.textContent = rel.isFollowingOwner ? (this.series ? '✓ 已追番' : '✓ 已关注')
+    const followText = rel.isFollowingOwner ? (this.series ? '✓ 已追番' : '✓ 已关注')
       : this.series ? '＋ 追番' : this.live ? '＋ 关注主播' : '＋ 关注';
-    buttons.follow.setAttribute('aria-pressed', String(!!rel.isFollowingOwner));
+    if (buttons.follow) {
+      buttons.follow.textContent = followText;
+      buttons.follow.setAttribute('aria-pressed', String(!!rel.isFollowingOwner));
+    }
     if (this.live) return;
-    for (const [key, n, on] of [['like', d.likeCount, rel.isLiked], ['coin', d.coinCount, rel.coinsGiven],
-      ['favorite', d.favoriteCount, rel.isFavorited]]) {
-      buttons[key].setAttribute('aria-pressed', String(!!on));
-      buttons[key].replaceChildren(icon(key), count(n));
+    const likeOn = !!rel.isLiked;
+    const coinOn = !!rel.coinsGiven;
+    const favOn = !!rel.isFavorited;
+    const tripled = likeOn && coinOn && favOn;
+
+    buttons.like.setAttribute('aria-pressed', String(likeOn));
+    buttons.like.title = likeOn ? '已点赞（再次点击取消）' : '点赞';
+    buttons.like.replaceChildren(icon('like'), count(d.likeCount));
+
+    buttons.coin.setAttribute('aria-pressed', String(coinOn));
+    buttons.coin.title = coinOn ? '已投币' : '投 2 枚硬币并点赞';
+    buttons.coin.replaceChildren(icon('coin'), count(d.coinCount));
+
+    buttons.favorite.setAttribute('aria-pressed', String(favOn));
+    buttons.favorite.title = favOn ? '已收藏（点击管理收藏夹）' : '选择收藏夹';
+    buttons.favorite.replaceChildren(icon('favorite'), count(d.favoriteCount));
+
+    if (buttons.share) {
+      buttons.share.replaceChildren(icon('share'), d.shareCount > 0 ? count(d.shareCount) : '分享');
+    }
+    if (buttons.triple) {
+      buttons.triple.setAttribute('aria-pressed', String(tripled));
+      buttons.triple.replaceChildren(icon(tripled ? 'check' : 'triple'), tripled ? '已三连' : '一键三连');
     }
   }
 
   meta() {
     const d = this.detail;
-    if (this.live) return chips(d.statusText, d.areaBadge, '房间号 ' + d.roomId, this.watched?.textContent);
+    if (this.live) return chips(d.areaBadge, '房间号 ' + d.roomId, this.watched?.textContent);
     return chips(count(d.viewCount) + ' 播放', count(d.danmakuCount) + ' 弹幕', d.ratingScore,
       this.series ? d.seasonTypeName : d.pubDate > 0 && new Date(d.pubDate * 1000).toLocaleDateString('zh-CN'),
       this.series ? 'ss' + d.seasonId : d.bvid);
@@ -673,60 +749,144 @@ class WatchSession {
     const url = this.live ? 'https://live.bilibili.com/' + d.roomId
       : this.series ? 'https://www.bilibili.com/bangumi/play/ep' + this.page.epId
         : 'https://www.bilibili.com/video/' + d.bvid;
+    const shortId = this.live ? String(d.roomId) : this.series ? 'ep' + this.page.epId : d.bvid;
     this.actions = {};
-    const action = (id, label, run, title = '') => {
+    const action = (id, label, run, title = '', extraCls = '') => {
       const btn = button(label, async () => {
         btn.disabled = true;
         try { await run(); }
         catch (error) { ctx.toast(error.message); }
         finally { btn.disabled = false; }
-      }, id === 'triple' ? 'primary' : '', title || label);
+      }, (id === 'triple' ? 'primary ' : '') + extraCls, title || label);
       btn.dataset.action = id;
       if (paths[id]) btn.prepend(icon(id));
       this.actions[id] = btn;
       return btn;
     };
+
     const ownerId = this.live ? d.uid : d.ownerMid;
     const ownerName = this.series ? chips(d.seasonTypeName, d.followText) : this.live ? d.anchorName : d.ownerName;
-    const owner = button(el('span', 'watch-ellipsis', ownerName), () => ctx.space(ownerId), 'watch-owner', ownerName);
-    owner.disabled = !(ownerId > 0);
-    owner.prepend(portrait(ctx, this.series ? d.coverUrl : this.live ? d.anchorFace : d.ownerFace));
-    const title = el('strong', 'watch-title watch-ellipsis', d.title);
+    const ownerSub = this.live ? d.areaBadge : (!this.series ? d.typeName : '');
+    const avatarUrl = this.series ? d.coverUrl : this.live ? d.anchorFace : d.ownerFace;
+    const ownerBtn = button(
+      el('span', 'watch-owner-meta',
+        el('span', 'watch-ellipsis', ownerName),
+        ownerSub ? el('small', 'watch-ellipsis', ownerSub) : null),
+      () => ctx.space(ownerId), 'watch-owner', ownerName);
+    ownerBtn.disabled = !(ownerId > 0);
+    ownerBtn.prepend(portrait(ctx, avatarUrl));
+
+    const title = el('strong', 'watch-title', d.title);
     title.title = d.title;
-    this.summary = el('small', 'watch-ellipsis', this.meta());
-    const follow = action('follow', this.series ? '追番' : '关注', () => this.act('follow'));
-    const byline = el('div', 'watch-byline', owner, follow, this.summary);
-    const tools = el('div', 'watch-tools');
-    const head = el('div', 'watch-head', el('div', 'watch-details', title, byline), tools);
-    const copy = action('copy', '复制链接', async () => {
-      await navigator.clipboard.writeText(url);
-      ctx.toast('已复制链接');
-    });
-    const open = action('open', '浏览器打开', () => desk.openExternal(url));
+    const titleRow = el('div', 'watch-title-row',
+      this.live && d.statusText ? el('span', 'watch-live-pill', d.statusText) : null,
+      title);
+
+    const follow = action('follow', this.series ? '追番' : this.live ? '关注主播' : '关注', () => this.act('follow'));
     const mini = action('mini', '小窗', this.toggleMini, '置顶迷你小窗 (P)');
     const sidebar = action('sidebar', this.live ? '聊天室' : '侧栏',
-      () => { this.side.hidden = !this.side.hidden; }, '折叠 / 展开侧栏 (T)');
+      () => this.toggleSidebar(), this.live ? '折叠 / 展开聊天室 (T)' : '折叠 / 展开右侧推荐栏 (T)');
+    const channelRow = el('div', 'watch-channel',
+      el('div', 'watch-channel-left', ownerBtn, follow),
+      el('div', 'watch-channel-tools', mini, sidebar));
+
+    const copyText = async (text, toastMsg) => {
+      await navigator.clipboard.writeText(text);
+      this.closeDrawers();
+      ctx.toast(toastMsg);
+    };
+    const copy = action('copy', this.live ? '复制直播间链接' : '复制链接',
+      () => copyText(url, '已复制链接'), '', 'primary');
+    const copySummary = button('复制标题 + 链接', () => {
+      const summary = this.live ? `【${d.anchorName} 的直播间】${d.title} ${url}` : `【${d.title}】${url}`;
+      return copyText(summary, '已复制标题与分享链接');
+    });
+    const copyId = button(this.live ? '复制房间号' : '复制 BV / 剧集号',
+      () => copyText(shortId, '已复制 ' + shortId));
+    const open = action('open', '浏览器打开', () => {
+      this.closeDrawers();
+      return desk.openExternal(url);
+    });
+
+    const shareDrawer = el('div', 'watch-share');
+    const shareHead = el('div', 'watch-drawer-head',
+      el('strong', '', icon('share'), this.live ? '分享直播间' : '分享当前视频'),
+      button('关闭', () => this.closeDrawers()));
+    const shareActions = el('div', 'watch-drawer-actions', copy, copySummary);
+    if (!this.live) {
+      shareActions.append(button('复制当前进度链接', () => {
+        const sec = Math.max(0, Math.floor(this.position || 0));
+        const timed = sec > 0 ? `${url}?t=${sec}` : url;
+        return copyText(timed, sec > 0 ? `已复制当前进度链接 (${duration(sec)})` : '已复制链接');
+      }));
+    }
+    shareActions.append(copyId, open);
+    shareDrawer.append(shareHead, shareActions);
+    shareDrawer.hidden = true;
+    this.shareDrawer = shareDrawer;
+
+    const shareBtn = action('share', '分享', () => {
+      const willOpen = shareDrawer.hidden;
+      this.closeDrawers(willOpen ? shareDrawer : null);
+      shareDrawer.hidden = !willOpen;
+      shareBtn.setAttribute('aria-pressed', String(willOpen));
+    }, this.live ? '分享直播间' : '分享视频（复制链接 / 当前进度 / BV号）');
+
+    this.summary = el('div', 'watch-desc-meta watch-ellipsis', this.meta());
+
     if (this.live) {
-      tools.append(action('reload', '刷新流', () => d.isLive ? this.loadStream() : this.load()), mini, copy, open, sidebar);
-      this.info.replaceChildren(head);
+      const openQuick = button('浏览器打开', () => desk.openExternal(url));
+      openQuick.prepend(icon('open'));
+      const engage = el('div', 'watch-engage',
+        action('reload', '刷新直播流', () => d.isLive ? this.loadStream() : this.load()),
+        shareBtn,
+        openQuick);
+
+      const liveDescCard = el('div', 'watch-desc-card expanded',
+        el('div', 'watch-desc-head', this.summary),
+        d.description ? el('p', 'watch-desc-body', d.description) : null);
+
+      this.info.replaceChildren(titleRow, channelRow, engage, shareDrawer, liveDescCard);
     } else {
-      const composer = form('发一条友善的弹幕见证当下…', '发送弹幕', message => this.sendDanmaku(message));
-      composer.node.prepend(el('span', '', '发弹幕'));
+      // Seamless attached Bilibili danmaku bar right under 16:9 video stage
+      const composer = form('发一条友善的弹幕见证当下（回车直接发送并实时上屏）…', '发送弹幕', message => this.sendDanmaku(message));
+      this.dmBadge = el('span', 'watch-dm-badge', '实时弹幕');
+      composer.node.prepend(this.dmBadge);
       this.composer?.remove();
       this.composer = composer.node;
-      this.info.before(this.composer);
-      const description = el('div', 'watch-description', el('p', '', d.description || d.evaluate || '暂无简介'),
-        el('div', 'watch-tools', action('later', '＋ 加入稍后再看', () => this.act('later')), copy, open));
+      this.main.append(this.composer);
+
       this.picker = el('div', 'watch-picker');
-      description.hidden = this.picker.hidden = true;
-      tools.append(action('like', '点赞', () => this.act('like')),
+      this.picker.hidden = true;
+
+      const engage = el('div', 'watch-engage',
+        action('like', '点赞', () => this.act('like')),
         action('coin', '投币', () => this.act('coin'), '投 2 枚硬币并点赞'),
         action('favorite', '收藏', () => this.favorite(), '选择收藏夹'),
-        action('triple', '一键三连', () => this.act('triple')), mini,
-        action('description', '简介', () => { description.hidden = !description.hidden; }), sidebar);
-      this.info.replaceChildren(head, this.picker, description);
+        action('triple', '一键三连', () => this.act('triple'), '一键点赞 + 投币 + 收藏'),
+        shareBtn,
+        action('later', '稍后再看', () => this.act('later'), '加入稍后再看'));
+
+      // YouTube-style rounded collapsible description box
+      const descCard = el('div', 'watch-desc-card');
+      const descBtn = button('展开全部', () => {
+        const expanded = descCard.classList.toggle('expanded');
+        descBtn.textContent = expanded ? '收起简介' : '展开全部';
+        descBtn.setAttribute('aria-pressed', String(expanded));
+      }, '', '展开 / 收起视频简介');
+      descBtn.dataset.action = 'description';
+      descBtn.setAttribute('aria-pressed', 'false');
+      this.actions.description = descBtn;
+
+      const descText = d.description || d.evaluate || '';
+      descCard.append(
+        el('div', 'watch-desc-head', this.summary, descBtn),
+        el('p', 'watch-desc-body', descText || '暂无简介'));
+
+      this.info.replaceChildren(titleRow, channelRow, engage, this.picker, shareDrawer, descCard);
     }
     this.renderStats();
+    this.updateSidebarButton();
   }
 
   chat() {
@@ -734,60 +894,113 @@ class WatchSession {
     const realRoomId = d.roomId;
     this.watched = el('small', '', d.onlineCount > 0 ? count(d.onlineCount) + ' 人气' : '');
     this.summary.textContent = this.meta();
-    const heading = el('div', 'watch-chat-head', el('strong', '', '实时弹幕聊天室'), this.watched);
+
+    const dot = el('span', 'watch-chat-dot');
+    dot.dataset.state = d.isLive ? 'connecting' : 'disconnected';
+    const statusLabel = el('span', 'watch-chat-meta', d.isLive ? '正在连接弹幕服务器…' : '当前未开播');
+    const setConnState = state => {
+      dot.dataset.state = state;
+      const map = { connected: '弹幕已连接', connecting: '正在连接…', reconnecting: '正在重连…', disconnected: '连接已断开' };
+      statusLabel.textContent = chips(map[state] || state, this.watched.textContent);
+    };
+
+    const reconnectBtn = button('重连', () => this.reconnectChat?.(), 'watch-chat-reconnect', '重新连接弹幕服务器');
+    reconnectBtn.prepend(icon('reload'));
+    reconnectBtn.hidden = !d.isLive;
+
+    const heading = el('div', 'watch-chat-head',
+      el('div', 'watch-chat-title', el('strong', '', dot, '实时弹幕聊天室'), statusLabel),
+      reconnectBtn);
+
     const log = el('div', 'watch-chat');
-    const compose = form('发一条直播弹幕…', '发送', async message => {
+    const appendBubble = m => {
+      const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+      const bubble = el('div', 'watch-bubble');
+      if (m.isSystem) bubble.classList.add('system');
+      else {
+        const author = el('strong', '', m.userName || '观众');
+        if (m.isSelf) {
+          bubble.classList.add('self');
+          author.prepend(el('span', 'watch-self-tag', '我'));
+        }
+        if (m.hasMedal) author.prepend(el('span', 'watch-badge', m.medalBadge));
+        if (m.isSuperChat) {
+          bubble.classList.add('super');
+          author.prepend(el('span', 'watch-price', 'SC ¥' + m.superChatPrice));
+        }
+        bubble.append(author);
+      }
+      bubble.append(m.content);
+      log.append(bubble);
+      while (log.childElementCount > 240) log.firstElementChild.remove();
+      if (follow) log.scrollTop = log.scrollHeight;
+    };
+
+    const compose = form('发一条直播弹幕（回车发送）…', '发送', async message => {
       if (!await change(ctx, 'SendLiveDanmaku', { realRoomId, message }, true)) return false;
+      this.recentSelfChat.push({ text: message, at: Date.now() });
+      appendBubble({
+        userName: ctx.user()?.userName || '我',
+        content: message,
+        isSelf: true
+      });
       this.send({ type: 'pushLiveDanmaku', text: message, color: '#FFFFFF', isSelf: true });
       return true;
     });
     compose.node.hidden = !d.isLive;
     this.side.replaceChildren(heading, log, compose.node);
     if (!d.isLive) return;
+
     const poll = async (start = false) => {
       if (this.disposed) return;
+      clearTimeout(this.pollTimer);
       try {
-        if (start) await api('StartLiveChat', { realRoomId });
+        if (start) {
+          setConnState('connecting');
+          await api('StartLiveChat', { realRoomId });
+        }
         if (this.disposed) return;
         const rows = await api('ReadLiveChat', { realRoomId });
         if (this.disposed) return;
-        const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+        const now = Date.now();
+        this.recentSelfChat = this.recentSelfChat.filter(x => now - x.at < 6000);
         for (const m of rows) {
+          if (m.connectionState) {
+            setConnState(m.connectionState);
+            continue;
+          }
           if (m.watchedText) {
             this.watched.textContent = m.watchedText;
             this.summary.textContent = this.meta();
+            setConnState(dot.dataset.state || 'connected');
             continue;
           }
-          const bubble = el('div', 'watch-bubble');
-          if (m.isSystem) bubble.classList.add('system');
-          else {
-            const author = el('strong', '', m.userName);
-            if (m.hasMedal) author.prepend(el('span', 'watch-badge', m.medalBadge));
-            if (m.isSuperChat) {
-              bubble.classList.add('super');
-              author.prepend(el('span', 'watch-price', 'SC ¥' + m.superChatPrice));
+          if (!m.isSystem && !m.isSuperChat && this.recentSelfChat.length) {
+            const idx = this.recentSelfChat.findIndex(x => x.text === m.content);
+            if (idx >= 0) {
+              this.recentSelfChat.splice(idx, 1);
+              continue;
             }
-            bubble.append(author);
+          }
+          appendBubble(m);
+          if (!m.isSystem) {
             this.send({ type: 'pushLiveDanmaku', text: m.content, color: m.colorHex });
           }
-          bubble.append(m.content);
-          log.append(bubble);
-          while (log.childElementCount > 240) log.firstElementChild.remove();
         }
-        if (follow) log.scrollTop = log.scrollHeight;
         this.pollTimer = setTimeout(poll, 500);
       } catch (error) {
-        const retry = button('重新连接', () => { retry.remove(); poll(true); });
-        log.append(el('div', 'watch-bubble system', error.message), retry);
+        setConnState('disconnected');
+        appendBubble({ isSystem: true, content: error.message || '弹幕连接失败' });
       }
     };
+    this.reconnectChat = () => poll(true);
     poll(true);
   }
 }
 
 // Keep the parent list mounted while reading replies so the scroll position,
 // draft and pagination survive a trip into a thread.
-function discussion(ctx, aid) {
+function discussion(ctx, aid, replyCount = 0, onJump = null) {
   const area = el('div', 'watch-discussion');
   if (!(aid > 0)) {
     area.textContent = '暂无评论';
@@ -798,6 +1011,7 @@ function discussion(ctx, aid) {
   thread.hidden = true;
   area.append(main, thread);
   let mode = 3;
+
   function showThread(root) {
     main.hidden = true;
     thread.hidden = false;
@@ -813,14 +1027,14 @@ function discussion(ctx, aid) {
     let target = root, page = 1;
     const seen = new Set();
     const banner = el('div', 'watch-reply-target');
-    const { node: composer, input } = form('发一条友善的评论…', root ? '回复' : '发布', post);
+    const { node: composer, input } = form('发一条友善的评论…', root ? '回复' : '发布评论', post);
     const list = el('div', 'watch-replies');
     const more = button('', load, 'watch-more');
     const feed = el('div', 'watch-comment-feed', list, more);
     const fields = el('div', 'watch-fields', banner, composer);
     if (root) {
-      feed.prepend(card(root, true), el('small', '', '全部回复'));
-      container.replaceChildren(head, feed, fields);
+      const rootWrap = el('div', 'watch-thread-root', card(root, true));
+      container.replaceChildren(head, rootWrap, fields, el('small', 'watch-thread-label', '全部回复'), feed);
     } else {
       container.replaceChildren(head, fields, feed);
     }
@@ -836,7 +1050,10 @@ function discussion(ctx, aid) {
         if (next !== root) banner.append(button(root ? '改为回复楼主' : '取消', () => replyTo(root)));
       }
       input.placeholder = target ? '回复 @' + target.authorName + '…' : '发一条友善的评论…';
-      if (focus) input.focus();
+      if (focus) {
+        (target ? banner : input).scrollIntoView({ block: 'nearest' });
+        input.focus();
+      }
     }
 
     async function load() {
@@ -917,7 +1134,7 @@ function discussion(ctx, aid) {
         like.disabled = false;
       }, 'watch-like', '点赞评论');
       function renderLike() {
-        like.replaceChildren(icon('like'), count(comment.likeCount));
+        like.replaceChildren(icon('heart'), count(comment.likeCount));
         like.setAttribute('aria-pressed', String(comment.isLiked));
       }
       renderLike();
@@ -947,18 +1164,24 @@ function discussion(ctx, aid) {
   }
 
   const roots = new Map(), refresh = new WeakMap();
+  const titleBtn = button('评论', () => onJump?.(), 'watch-comments-title');
+  titleBtn.dataset.tab = 'comments';
   const order = el('div', 'watch-order');
+  const header = el('div', 'watch-comments-head',
+    titleBtn,
+    replyCount > 0 ? el('small', 'watch-comments-count', count(replyCount) + ' 条') : null,
+    order);
   for (const [key, label] of [[3, '按热度'], [2, '按最新']]) {
     const option = button(label, () => {
       if (mode === key) return;
       mode = key;
       roots.clear();
       for (const node of order.children) node.setAttribute('aria-pressed', String(node === option));
-      build(main, order);
+      build(main, header);
     });
     option.setAttribute('aria-pressed', String(mode === key));
     order.append(option);
   }
-  build(main, order);
+  build(main, header);
   return area;
 }

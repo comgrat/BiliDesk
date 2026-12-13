@@ -19,7 +19,10 @@
     <Color x:Key="AccentSoftColor">#1FFB7299</Color>
     <Color x:Key="CyanAccentColor">#009CD6</Color>
     <Color x:Key="CyanSoftColor">#1C009CD6</Color>
+    <Color x:Key="GoldAccentColor">#D97706</Color>
+    <Color x:Key="GoldSoftColor">#1FF59E0B</Color>
     <Color x:Key="SuccessColor">#10B981</Color>
+    <Color x:Key="SuccessSoftColor">#1A10B981</Color>
     <Color x:Key="DangerColor">#EF4444</Color>
 
     <SolidColorBrush x:Key="BgWindowBrush" Color="{StaticResource BgWindowColor}" />
@@ -40,6 +43,9 @@
     <SolidColorBrush x:Key="AccentSoftBrush" Color="{StaticResource AccentSoftColor}" />
     <SolidColorBrush x:Key="CyanAccentBrush" Color="{StaticResource CyanAccentColor}" />
     <SolidColorBrush x:Key="CyanSoftBrush" Color="{StaticResource CyanSoftColor}" />
+    <SolidColorBrush x:Key="GoldAccentBrush" Color="{StaticResource GoldAccentColor}" />
+    <SolidColorBrush x:Key="GoldSoftBrush" Color="{StaticResource GoldSoftColor}" />
     <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
+    <SolidColorBrush x:Key="SuccessSoftBrush" Color="{StaticResource SuccessSoftColor}" />
     <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
 </ResourceDictionary>

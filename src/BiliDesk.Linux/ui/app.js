@@ -20,7 +20,7 @@ const defaults = { home: 'rcmd', live: 'discover', bangumi: 'my_anime', search: 
 
 let user = null
 let settings = { themeMode: 0, blockedAuthors: [], blockedKeywords: [], preferredQuality: 80,
-  danmakuEnabled: true, danmakuScale: 1, danmakuOpacity: .85 }
+  danmakuEnabled: true, danmakuScale: 1, danmakuOpacity: .85, danmakuStroke: 'heavy' }
 let route = {}
 let currentList = null
 let nowPlaying = null

@@ -15,6 +15,7 @@ public sealed class AppSettings
     public double DanmakuOpacity { get; set; } = 0.85;
     public double DanmakuScale { get; set; } = 1.0;
     public double DanmakuAreaRatio { get; set; } = 0.65;
+    public string DanmakuStroke { get; set; } = "heavy";
     public double DefaultVolume { get; set; } = 0.85;
     public double DefaultPlaybackRate { get; set; } = 1.0;
     public bool CompactFeedMode { get; set; } = false;

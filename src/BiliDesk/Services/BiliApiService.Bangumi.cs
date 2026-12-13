@@ -239,6 +239,7 @@ public sealed partial class BiliApiService
             detail.CoinCount = GetInt64(stat, "coins");
             detail.LikeCount = GetInt64(stat, "likes");
             detail.ReplyCount = GetInt64(stat, "reply");
+            detail.ShareCount = GetInt64(stat, "share");
             detail.FollowText = GetString(stat, "follow_text");
         }
 

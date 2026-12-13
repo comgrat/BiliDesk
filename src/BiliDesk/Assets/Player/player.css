@@ -452,7 +452,7 @@ video {
 }
 
 .popover {
-  min-width: 220px;
+  min-width: 248px;
   padding: 12px 14px;
   display: flex;
   flex-direction: column;
@@ -466,6 +466,14 @@ video {
   gap: 10px;
   font-size: 12px;
   color: #cfd6e6;
+}
+
+.pop-val {
+  font-style: normal;
+  font-size: 11px;
+  color: #fb7299;
+  font-variant-numeric: tabular-nums;
+  margin-left: 4px;
 }
 
 .pop-row input[type="range"] {

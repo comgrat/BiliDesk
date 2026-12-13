@@ -562,6 +562,8 @@ public partial class MainViewModel : ObservableObject
         if (ActiveSection == "bangumi") await BangumiVm.RefreshAsync();
         if (IsLibrarySection) await LibraryVm.RefreshAsync();
         if (wasViewingSelfSpace && nav.Mid > 0) await UserSpaceVm.LoadSpaceAsync(nav.Mid, nav.UserName);
+        if (ActiveMediaKind == "video") await PlayerVm.RefreshRelationStatusAsync();
+        if (ActiveMediaKind == "live") await LivePlayerVm.RefreshAfterLoginAsync();
     }
 
     [RelayCommand]

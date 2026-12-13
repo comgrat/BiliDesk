@@ -104,3 +104,21 @@ public sealed class CountToVisibilityConverter : IValueConverter
     public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         => throw new NotSupportedException();
 }
+
+public sealed class MultiplyDoubleConverter : IValueConverter
+{
+    public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    {
+        if (value is double d && d > 120 && !double.IsNaN(d) && !double.IsInfinity(d)
+            && parameter is not null
+            && double.TryParse(parameter.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var factor)
+            && factor > 0)
+        {
+            return Math.Max(180, d * factor);
+        }
+        return double.PositiveInfinity;
+    }
+
+    public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}

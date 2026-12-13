@@ -32,6 +32,7 @@ public partial class LivePlayerView : UserControl
     {
         if (_boundVm is not null)
         {
+            _boundVm.PropertyChanged -= OnBoundVmPropertyChanged;
             _boundVm.LiveLoadRequested -= OnLiveLoadRequested;
             _boundVm.LiveDanmakuPushed -= OnLiveDanmakuPushed;
             _boundVm.ChatAppended -= OnChatAppended;
@@ -42,6 +43,7 @@ public partial class LivePlayerView : UserControl
         _boundVm = e.NewValue as LivePlayerViewModel;
         if (_boundVm is not null)
         {
+            _boundVm.PropertyChanged += OnBoundVmPropertyChanged;
             _boundVm.LiveLoadRequested += OnLiveLoadRequested;
             _boundVm.LiveDanmakuPushed += OnLiveDanmakuPushed;
             _boundVm.ChatAppended += OnChatAppended;
@@ -68,6 +70,14 @@ public partial class LivePlayerView : UserControl
         LivePlayerHost.PlayerSettingsChanged += OnPlayerSettingsChanged;
     }
 
+    private void OnBoundVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(LivePlayerViewModel.Detail))
+        {
+            LiveBelowScrollViewer.ScrollToTop();
+        }
+    }
+
     private void OnLiveLoadRequested(object payload) => LivePlayerHost.SendMessage(payload);
     private void OnLiveDanmakuPushed(string text, string color, bool isSelf) => LivePlayerHost.PushLiveDanmaku(text, color, isSelf);
     private void OnTogglePlayRequested() => LivePlayerHost.TogglePlayPause();
@@ -79,10 +89,15 @@ public partial class LivePlayerView : UserControl
 
     private void OnChatAppended()
     {
-        // Auto-scroll only when user is already near the bottom of chat
-        if (ChatScroll.VerticalOffset >= ChatScroll.ScrollableHeight - 60)
+        // Auto-scroll only when user is already near the bottom of chat,
+        // deferred until layout measures the newly added item.
+        bool nearBottom = ChatScroll.ScrollableHeight <= 0 || ChatScroll.VerticalOffset >= ChatScroll.ScrollableHeight - 80;
+        if (nearBottom)
         {
-            ChatScroll.ScrollToEnd();
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+            {
+                ChatScroll.ScrollToEnd();
+            });
         }
     }
 

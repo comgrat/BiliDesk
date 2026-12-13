@@ -39,13 +39,14 @@ public partial class PlayerViewModel : ObservableObject
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _isSidePanelOpen = true;
-    [ObservableProperty] private string _activeSideTab = "comments"; // parts | comments | danmaku | related
+    [ObservableProperty] private string _activeSideTab = "related"; // parts | related | danmaku
     [ObservableProperty] private bool _isLiked;
     [ObservableProperty] private bool _isCoined;
     [ObservableProperty] private bool _isFavorited;
     [ObservableProperty] private bool _isFollowingOwner;
     [ObservableProperty] private bool _isDescriptionExpanded;
     [ObservableProperty] private bool _isFavoritePickerOpen;
+    [ObservableProperty] private bool _isSharePanelOpen;
     [ObservableProperty] private string _danmakuInput = string.Empty;
     [ObservableProperty] private bool _isSendingDanmaku;
     [ObservableProperty] private string _commentInput = string.Empty;
@@ -114,13 +115,56 @@ public partial class PlayerViewModel : ObservableObject
         OnPropertyChanged(nameof(ThreadPlaceholder));
     }
 
+    partial void OnCurrentPageChanged(VideoPageItem? value)
+    {
+        foreach (var p in Pages)
+        {
+            p.IsCurrent = ReferenceEquals(p, value) || (value is not null && p.Cid == value.Cid && p.EpId == value.EpId);
+        }
+    }
+
+    partial void OnIsLikedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsTripled));
+        OnPropertyChanged(nameof(TripleLabel));
+        OnPropertyChanged(nameof(LikeToolTip));
+    }
+
+    partial void OnIsCoinedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsTripled));
+        OnPropertyChanged(nameof(TripleLabel));
+        OnPropertyChanged(nameof(CoinToolTip));
+    }
+
+    partial void OnIsFavoritedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsTripled));
+        OnPropertyChanged(nameof(TripleLabel));
+        OnPropertyChanged(nameof(FavoriteToolTip));
+    }
+
     public bool HasMultiplePages => Pages.Count > 1;
     public bool IsBangumi => Detail?.IsBangumi == true;
+    public bool IsTripled => IsLiked && IsCoined && IsFavorited;
+    public string TripleLabel => IsTripled ? "已三连" : "一键三连";
+    public string LikeToolTip => IsLiked ? "已点赞（再次点击取消）" : "点赞";
+    public string CoinToolTip => IsCoined ? "已投币" : "投 2 枚硬币并点赞";
+    public string FavoriteToolTip => IsFavorited ? "已收藏（点击管理收藏夹）" : "选择收藏夹";
     public string FollowActionLabel => IsBangumi ? "追番" : "关注";
     public string FollowedActionLabel => IsBangumi ? "已追番" : "已关注";
     public string LikeCountText => Detail is null ? "点赞" : VideoCard.FormatCount(Detail.LikeCount);
     public string CoinCountText => Detail is null ? "投币" : VideoCard.FormatCount(Detail.CoinCount);
     public string FavoriteCountText => Detail is null ? "收藏" : VideoCard.FormatCount(Detail.FavoriteCount);
+    public string ShareCountText => Detail is { ShareCount: > 0 } ? VideoCard.FormatCount(Detail.ShareCount) : "分享";
+    public string CommentTabLabel => Detail is { ReplyCount: > 0 } ? $"评论 {VideoCard.FormatCount(Detail.ReplyCount)}" : "评论";
+    public string DanmakuCountBadge => DanmakuList.Count > 0 ? $"已装填 {DanmakuList.Count} 条弹幕" : "实时弹幕";
+    public string DescriptionToggleLabel => IsDescriptionExpanded ? "收起简介" : "展开全部";
+    public string PagesCountLabel => Pages.Count > 1 ? $"选集 ({Pages.Count})" : "选集";
+    public string SidePanelToggleLabel => IsSidePanelOpen ? "收起侧栏" : "展开侧栏";
+
+    partial void OnIsDescriptionExpandedChanged(bool value) => OnPropertyChanged(nameof(DescriptionToggleLabel));
+    partial void OnIsSidePanelOpenChanged(bool value) => OnPropertyChanged(nameof(SidePanelToggleLabel));
     public string MetaSummary
     {
         get
@@ -172,6 +216,7 @@ public partial class PlayerViewModel : ObservableObject
         IsFollowingOwner = false;
         IsDescriptionExpanded = false;
         IsFavoritePickerOpen = false;
+        IsSharePanelOpen = false;
         ReplyTargetComment = null;
         IsCommentThreadOpen = false;
         ActiveThreadRoot = null;
@@ -195,6 +240,7 @@ public partial class PlayerViewModel : ObservableObject
             Pages.Clear();
             foreach (var p in detail.Pages) Pages.Add(p);
             OnPropertyChanged(nameof(HasMultiplePages));
+            OnPropertyChanged(nameof(PagesCountLabel));
 
             var targetPage = preferredCid.HasValue
                 ? Pages.FirstOrDefault(p => p.Cid == preferredCid.Value) ?? Pages.FirstOrDefault()
@@ -208,13 +254,13 @@ public partial class PlayerViewModel : ObservableObject
                 DurationSeconds = detail.DurationSeconds
             };
 
-            if (HasMultiplePages && ActiveSideTab == "comments")
+            if (HasMultiplePages && ActiveSideTab == "related")
             {
                 ActiveSideTab = "parts";
             }
             else if (!HasMultiplePages && ActiveSideTab == "parts")
             {
-                ActiveSideTab = "comments";
+                ActiveSideTab = "related";
             }
 
             var playTask = LoadStreamForCurrentPageAsync(_settingsProvider().PreferredQuality, startTime: 0, ct);
@@ -247,6 +293,10 @@ public partial class PlayerViewModel : ObservableObject
         OnPropertyChanged(nameof(LikeCountText));
         OnPropertyChanged(nameof(CoinCountText));
         OnPropertyChanged(nameof(FavoriteCountText));
+        OnPropertyChanged(nameof(ShareCountText));
+        OnPropertyChanged(nameof(CommentTabLabel));
+        OnPropertyChanged(nameof(DanmakuCountBadge));
+        OnPropertyChanged(nameof(PagesCountLabel));
     }
 
     public async Task LoadBangumiAsync(long? seasonId, long? preferredEpId = null)
@@ -263,6 +313,7 @@ public partial class PlayerViewModel : ObservableObject
         IsFollowingOwner = false;
         IsDescriptionExpanded = false;
         IsFavoritePickerOpen = false;
+        IsSharePanelOpen = false;
         ReplyTargetComment = null;
         IsCommentThreadOpen = false;
         ActiveThreadRoot = null;
@@ -331,6 +382,7 @@ public partial class PlayerViewModel : ObservableObject
                 FavoriteCount = season.FavoriteCount,
                 CoinCount = season.CoinCount,
                 LikeCount = season.LikeCount,
+                ShareCount = season.ShareCount,
                 Pages = pageItems
             };
 
@@ -341,9 +393,10 @@ public partial class PlayerViewModel : ObservableObject
             Pages.Clear();
             foreach (var p in pageItems) Pages.Add(p);
             OnPropertyChanged(nameof(HasMultiplePages));
+            OnPropertyChanged(nameof(PagesCountLabel));
 
             CurrentPage = targetPage;
-            ActiveSideTab = Pages.Count > 1 ? "parts" : "comments";
+            ActiveSideTab = Pages.Count > 1 ? "parts" : "related";
 
             double resumeSec = 0;
             if (preferredEpId is not > 0
@@ -365,6 +418,10 @@ public partial class PlayerViewModel : ObservableObject
             if (!string.IsNullOrWhiteSpace(targetPage.Bvid))
             {
                 tasks.Add(LoadRelatedAsync(targetPage.Bvid, ct));
+                if (targetPage.Aid > 0)
+                {
+                    tasks.Add(LoadRelationStatusAsync(detail, ct, preserveFollow: true));
+                }
             }
 
             await Task.WhenAll(tasks);
@@ -383,21 +440,30 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
-    private async Task LoadRelationStatusAsync(VideoDetail detail, CancellationToken ct)
+    private async Task LoadRelationStatusAsync(VideoDetail detail, CancellationToken ct, bool preserveFollow = false)
     {
         try
         {
-            var rel = await _api.GetVideoRelationStatusAsync(detail.Aid, detail.Bvid, detail.OwnerMid, ct);
+            var rel = await _api.GetVideoRelationStatusAsync(detail.Aid, detail.Bvid, preserveFollow ? 0 : detail.OwnerMid, ct);
             if (ct.IsCancellationRequested) return;
             IsLiked = rel.IsLiked;
             IsCoined = rel.CoinsGiven > 0;
             IsFavorited = rel.IsFavorited;
-            IsFollowingOwner = rel.IsFollowingOwner;
+            if (!preserveFollow)
+            {
+                IsFollowingOwner = rel.IsFollowingOwner;
+            }
         }
         catch
         {
             // Non-fatal
         }
+    }
+
+    public async Task RefreshRelationStatusAsync()
+    {
+        if (Detail is null || Detail.Aid <= 0 || string.IsNullOrWhiteSpace(Detail.Bvid)) return;
+        await LoadRelationStatusAsync(Detail, CancellationToken.None, preserveFollow: Detail.IsBangumi);
     }
 
     public async Task RefreshStreamAtAsync(double currentTime)
@@ -461,6 +527,13 @@ public partial class PlayerViewModel : ObservableObject
             if (page.Aid > 0)
             {
                 tasks.Add(LoadCommentsAsync(page.Aid, reset: true, CancellationToken.None));
+                if (!string.IsNullOrWhiteSpace(page.Bvid))
+                {
+                    IsLiked = false;
+                    IsCoined = false;
+                    IsFavorited = false;
+                    tasks.Add(LoadRelationStatusAsync(Detail, CancellationToken.None, preserveFollow: true));
+                }
             }
             await Task.WhenAll(tasks);
             return;
@@ -545,7 +618,8 @@ public partial class PlayerViewModel : ObservableObject
                     danmakuEnabled = settings.DanmakuEnabled,
                     danmakuOpacity = settings.DanmakuOpacity,
                     danmakuScale = settings.DanmakuScale,
-                    danmakuArea = settings.DanmakuAreaRatio
+                    danmakuArea = settings.DanmakuAreaRatio,
+                    danmakuStroke = string.IsNullOrWhiteSpace(settings.DanmakuStroke) ? "heavy" : settings.DanmakuStroke
                 }
             }
         };
@@ -640,6 +714,7 @@ public partial class PlayerViewModel : ObservableObject
             {
                 DanmakuList.Clear();
                 foreach (var d in items.Take(400)) DanmakuList.Add(d);
+                OnPropertyChanged(nameof(DanmakuCountBadge));
             });
 
             var jsItems = items.Select(d => new
@@ -705,6 +780,10 @@ public partial class PlayerViewModel : ObservableObject
         _commentPage++;
         await LoadCommentsAsync(Detail.Aid, reset: false, CancellationToken.None);
     }
+
+    [RelayCommand]
+    public Task LoadMoreActiveCommentFeedAsync()
+        => IsCommentThreadOpen ? LoadMoreThreadRepliesAsync() : LoadMoreCommentsAsync();
 
     [RelayCommand]
     public void StartReplyToComment(CommentItem? target)
@@ -946,6 +1025,7 @@ public partial class PlayerViewModel : ObservableObject
                     Content = text,
                     Color = 0xFFFFFF
                 });
+                OnPropertyChanged(nameof(DanmakuCountBadge));
             }
         }
         finally
@@ -1007,6 +1087,11 @@ public partial class PlayerViewModel : ObservableObject
             settings.DanmakuAreaRatio = da.GetDouble();
             changed = true;
         }
+        if (root.TryGetProperty("danmakuStroke", out var dst) && dst.ValueKind == JsonValueKind.String)
+        {
+            settings.DanmakuStroke = dst.GetString() ?? "heavy";
+            changed = true;
+        }
 
         if (changed) _saveSettings(settings);
     }
@@ -1041,6 +1126,17 @@ public partial class PlayerViewModel : ObservableObject
     public void ToggleDescription() => IsDescriptionExpanded = !IsDescriptionExpanded;
 
     [RelayCommand]
+    public void ToggleSharePanel()
+    {
+        var next = !IsSharePanelOpen;
+        IsFavoritePickerOpen = false;
+        IsSharePanelOpen = next;
+    }
+
+    [RelayCommand]
+    public void CloseSharePanel() => IsSharePanelOpen = false;
+
+    [RelayCommand]
     public void SeekToDanmaku(DanmakuItem? item)
     {
         if (item is not null) SeekRequested?.Invoke(item.TimeSeconds);
@@ -1068,9 +1164,16 @@ public partial class PlayerViewModel : ObservableObject
         var (ok, msg) = await _api.CoinVideoAsync(Detail.Aid, multiply: 2, selectLike: true);
         if (ok)
         {
-            IsCoined = true;
-            IsLiked = true;
-            Detail.CoinCount += 2;
+            if (!IsLiked)
+            {
+                IsLiked = true;
+                Detail.LikeCount++;
+            }
+            if (!IsCoined)
+            {
+                IsCoined = true;
+                Detail.CoinCount += 2;
+            }
             RaiseStatPropertiesChanged();
         }
         _notify(msg);
@@ -1123,6 +1226,7 @@ public partial class PlayerViewModel : ObservableObject
                     IsSelected = f.IsSelected
                 });
             }
+            IsSharePanelOpen = false;
             IsFavoritePickerOpen = true;
         }
         catch (Exception ex)
@@ -1147,7 +1251,14 @@ public partial class PlayerViewModel : ObservableObject
         var (ok, msg) = await _api.UpdateVideoFavoritesAsync(Detail.Aid, toAdd, toDel);
         if (ok)
         {
-            IsFavorited = FavoritePickerFolders.Any(f => f.IsSelected);
+            var wasFav = IsFavorited;
+            var nowFav = FavoritePickerFolders.Any(f => f.IsSelected);
+            IsFavorited = nowFav;
+            if (wasFav != nowFav)
+            {
+                Detail.FavoriteCount = Math.Max(0, Detail.FavoriteCount + (nowFav ? 1 : -1));
+                OnPropertyChanged(nameof(FavoriteCountText));
+            }
             IsFavoritePickerOpen = false;
         }
         _notify(msg);
@@ -1188,29 +1299,67 @@ public partial class PlayerViewModel : ObservableObject
         _notify(msg);
     }
 
+    private string GetCanonicalShareUrl()
+    {
+        if (Detail is null) return string.Empty;
+        if (Detail.IsBangumi && CurrentPage is { EpId: > 0 })
+        {
+            return $"https://www.bilibili.com/bangumi/play/ep{CurrentPage.EpId}";
+        }
+        return $"https://www.bilibili.com/video/{Detail.Bvid}";
+    }
+
     [RelayCommand]
     public void CopyVideoLink()
     {
         if (Detail is null) return;
-        if (Detail.IsBangumi && CurrentPage is { EpId: > 0 })
-        {
-            Clipboard.SetText($"https://www.bilibili.com/bangumi/play/ep{CurrentPage.EpId}");
-            _notify($"已复制番剧链接：ep{CurrentPage.EpId}");
-            return;
-        }
-        Clipboard.SetText($"https://www.bilibili.com/video/{Detail.Bvid}");
-        _notify($"已复制链接：{Detail.Bvid}");
+        var url = GetCanonicalShareUrl();
+        Clipboard.SetText(url);
+        IsSharePanelOpen = false;
+        _notify(Detail.IsBangumi && CurrentPage is { EpId: > 0 }
+            ? $"已复制番剧链接：ep{CurrentPage.EpId}"
+            : $"已复制链接：{Detail.Bvid}");
+    }
+
+    [RelayCommand]
+    public void CopyShareSummary()
+    {
+        if (Detail is null) return;
+        var url = GetCanonicalShareUrl();
+        Clipboard.SetText($"【{Detail.Title}】{url}");
+        IsSharePanelOpen = false;
+        _notify("已复制标题与分享链接");
+    }
+
+    [RelayCommand]
+    public void CopyTimestampLink()
+    {
+        if (Detail is null) return;
+        var sec = Math.Max(0, (int)Math.Floor(CurrentTimeProvider?.Invoke() ?? 0));
+        var url = GetCanonicalShareUrl();
+        var timedUrl = sec > 0 ? $"{url}?t={sec}" : url;
+        Clipboard.SetText(timedUrl);
+        IsSharePanelOpen = false;
+        _notify(sec > 0 ? $"已复制当前进度链接 ({VideoCard.FormatDuration(sec)})" : "已复制视频链接");
+    }
+
+    [RelayCommand]
+    public void CopyIdentifier()
+    {
+        if (Detail is null) return;
+        var id = Detail.IsBangumi && CurrentPage is { EpId: > 0 }
+            ? $"ep{CurrentPage.EpId}"
+            : Detail.Bvid;
+        Clipboard.SetText(id);
+        IsSharePanelOpen = false;
+        _notify($"已复制编号：{id}");
     }
 
     [RelayCommand]
     public void OpenInBrowser()
     {
         if (Detail is null) return;
-        if (Detail.IsBangumi && CurrentPage is { EpId: > 0 })
-        {
-            ExternalAuthService.OpenInExternalBrowser($"https://www.bilibili.com/bangumi/play/ep{CurrentPage.EpId}");
-            return;
-        }
-        ExternalAuthService.OpenInExternalBrowser($"https://www.bilibili.com/video/{Detail.Bvid}");
+        IsSharePanelOpen = false;
+        ExternalAuthService.OpenInExternalBrowser(GetCanonicalShareUrl());
     }
 }

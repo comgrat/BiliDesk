@@ -232,7 +232,8 @@ public sealed partial class BiliApiService : IDisposable
         string endpoint,
         Dictionary<string, string> queryParams,
         CancellationToken ct,
-        bool isLive = false)
+        bool isLive = false,
+        string? liveReferer = null)
     {
         await EnsureGuestCookiesAsync(ct);
         await EnsureWbiKeysAsync(ct);
@@ -241,7 +242,7 @@ public sealed partial class BiliApiService : IDisposable
         var url = $"{endpoint}?{signedQuery}";
         if (isLive)
         {
-            using var req = CreateLiveRequest(HttpMethod.Get, url);
+            using var req = CreateLiveRequest(HttpMethod.Get, url, liveReferer);
             using var liveResp = await _http.SendAsync(req, ct);
             liveResp.EnsureSuccessStatusCode();
             return JsonDocument.Parse(await liveResp.Content.ReadAsStringAsync(ct));
@@ -251,6 +252,13 @@ public sealed partial class BiliApiService : IDisposable
         resp.EnsureSuccessStatusCode();
         var body = await resp.Content.ReadAsStringAsync(ct);
         return JsonDocument.Parse(body);
+    }
+
+    private void InvalidateWbiKeys()
+    {
+        _imgKey = string.Empty;
+        _subKey = string.Empty;
+        _wbiFetchedAt = DateTimeOffset.MinValue;
     }
 
     public async Task<List<VideoCard>> GetRecommendedFeedAsync(int freshIdx = 1, int pageSize = 20, CancellationToken ct = default)
@@ -679,6 +687,7 @@ public sealed partial class BiliApiService : IDisposable
             detail.FavoriteCount = GetInt64(stat, "favorite");
             detail.CoinCount = GetInt64(stat, "coin");
             detail.LikeCount = GetInt64(stat, "like");
+            detail.ShareCount = GetInt64(stat, "share");
         }
 
         if (data.TryGetProperty("pages", out var pages) && pages.ValueKind == JsonValueKind.Array)

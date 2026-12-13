@@ -27,13 +27,27 @@ internal sealed class LiveChat(BiliApiService api) : IDisposable
         var host = await api.GetLiveDanmuInfoAsync(roomId, ct);
         ct.ThrowIfCancellationRequested();
         if (host is null) throw new InvalidOperationException("无法获取直播弹幕服务器");
+
+        var history = await api.GetLiveDanmuHistoryAsync(roomId, ct);
+        ct.ThrowIfCancellationRequested();
+        foreach (var h in history.TakeLast(20))
+        {
+            Enqueue(current, h);
+        }
+
         var uid = long.TryParse(api.GetCookieValue("DedeUserID"), out var mid) ? mid : 0;
         var socket = new BiliLiveDanmakuClient();
         socket.MessageReceived += message => Enqueue(current, message);
         socket.WatchedTextUpdated += text => Enqueue(current, new { isSystem = true, watchedText = text });
+        socket.ConnectionStateChanged += state => Enqueue(current, new { isSystem = true, connectionState = state });
         try
         {
-            await socket.ConnectAsync(roomId, uid, api.GetCookieValue("buvid3") ?? "", host);
+            await socket.ConnectAsync(
+                roomId,
+                uid,
+                api.GetCookieValue("buvid3") ?? "",
+                host,
+                refreshCt => api.GetLiveDanmuInfoAsync(roomId, refreshCt));
             lock (gate)
             {
                 if (current == generation && !ct.IsCancellationRequested)

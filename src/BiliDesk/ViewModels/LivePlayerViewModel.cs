@@ -17,6 +17,7 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     private readonly Action<AppSettings> _saveSettings;
     private readonly Func<UserNavInfo?> _userProvider;
     private readonly Action<string> _notify;
+    private readonly List<(string Text, DateTimeOffset SentAt)> _recentSelfSent = [];
 
     private CancellationTokenSource? _loadCts;
     private int _currentQuality = 10000;
@@ -26,10 +27,12 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _isChatPanelOpen = true;
     [ObservableProperty] private bool _isFollowingAnchor;
+    [ObservableProperty] private bool _isSharePanelOpen;
     [ObservableProperty] private string _watchedText = string.Empty;
     [ObservableProperty] private string _chatInput = string.Empty;
     [ObservableProperty] private bool _isSendingChat;
     [ObservableProperty] private string _statusMessage = string.Empty;
+    [ObservableProperty] private string _chatConnectionState = "disconnected"; // connecting | connected | reconnecting | disconnected
 
     public ObservableCollection<LiveChatMessage> ChatMessages { get; } = [];
 
@@ -41,8 +44,29 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
 
     public string MetaSummary => Detail is null
         ? string.Empty
-        : $"{Detail.StatusText} · {Detail.AreaBadge} · 房间号 {Detail.RoomId}"
+        : $"{Detail.AreaBadge} · 房间号 {Detail.RoomId}"
           + (string.IsNullOrEmpty(WatchedText) ? string.Empty : $" · {WatchedText}");
+
+    public string ChatStatusText => ChatConnectionState switch
+    {
+        "connected" => "弹幕已连接",
+        "connecting" => "正在连接...",
+        "reconnecting" => "正在重连...",
+        _ => "连接已断开"
+    };
+
+    public bool IsChatConnected => ChatConnectionState == "connected";
+    public bool IsChatDisconnected => ChatConnectionState == "disconnected";
+    public string ChatPanelToggleLabel => IsChatPanelOpen ? "收起聊天室" : "展开聊天室";
+
+    partial void OnIsChatPanelOpenChanged(bool value) => OnPropertyChanged(nameof(ChatPanelToggleLabel));
+
+    partial void OnChatConnectionStateChanged(string value)
+    {
+        OnPropertyChanged(nameof(ChatStatusText));
+        OnPropertyChanged(nameof(IsChatConnected));
+        OnPropertyChanged(nameof(IsChatDisconnected));
+    }
 
     public LivePlayerViewModel(
         BiliApiService api,
@@ -61,6 +85,7 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
 
         _danmakuClient.MessageReceived += OnLiveChatMessageReceived;
         _danmakuClient.WatchedTextUpdated += OnWatchedTextUpdated;
+        _danmakuClient.ConnectionStateChanged += OnChatConnectionStateChangedFromClient;
     }
 
     public async Task LoadRoomAsync(long roomId)
@@ -71,8 +96,11 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
 
         await _danmakuClient.DisconnectAsync();
         ChatMessages.Clear();
+        _recentSelfSent.Clear();
         StatusMessage = string.Empty;
         WatchedText = string.Empty;
+        IsSharePanelOpen = false;
+        ChatConnectionState = "connecting";
         IsLoading = true;
 
         try
@@ -81,6 +109,7 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
             if (detail is null)
             {
                 StatusMessage = $"未找到直播间 {roomId}。";
+                ChatConnectionState = "disconnected";
                 return;
             }
 
@@ -92,12 +121,13 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
             if (!detail.IsLive)
             {
                 StatusMessage = $"主播「{detail.AnchorName}」当前{detail.StatusText}（房间号 {detail.RoomId}）。";
+                ChatConnectionState = "disconnected";
                 StopRequested?.Invoke();
                 return;
             }
 
             var playTask = LoadLiveStreamAsync(detail.RoomId, _currentQuality, ct);
-            var dmTask = ConnectLiveDanmakuAsync(detail.RoomId, ct);
+            var dmTask = ConnectLiveDanmakuAsync(detail.RoomId, includeHistory: true, ct);
             await Task.WhenAll(playTask, dmTask);
         }
         catch (OperationCanceledException)
@@ -107,10 +137,31 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             StatusMessage = $"进入直播间失败：{ex.Message}";
+            ChatConnectionState = "disconnected";
         }
         finally
         {
             IsLoading = false;
+        }
+    }
+
+    public async Task RefreshAfterLoginAsync()
+    {
+        if (Detail is null || !Detail.IsLive) return;
+        var roomId = Detail.RoomId;
+        try
+        {
+            var updated = await _api.GetLiveRoomDetailAsync(roomId);
+            if (Detail?.RoomId != roomId) return;
+            if (updated is not null)
+            {
+                IsFollowingAnchor = updated.IsFollowing;
+            }
+            await ConnectLiveDanmakuAsync(roomId, includeHistory: false, CancellationToken.None);
+        }
+        catch
+        {
+            // Non-fatal
         }
     }
 
@@ -136,7 +187,7 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
 
         if (hlsFmp4.Count == 0)
         {
-            StatusMessage = "当前直播间暂未下发 HLS-fMP4 流，建议点击右侧「浏览器打开」观看。";
+            StatusMessage = "当前直播间暂未下发 HLS-fMP4 流，建议点击下方「浏览器打开」观看。";
             return;
         }
 
@@ -173,7 +224,8 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
                     danmakuEnabled = settings.DanmakuEnabled,
                     danmakuOpacity = settings.DanmakuOpacity,
                     danmakuScale = settings.DanmakuScale,
-                    danmakuArea = settings.DanmakuAreaRatio
+                    danmakuArea = settings.DanmakuAreaRatio,
+                    danmakuStroke = string.IsNullOrWhiteSpace(settings.DanmakuStroke) ? "heavy" : settings.DanmakuStroke
                 }
             }
         };
@@ -181,32 +233,87 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
         LiveLoadRequested?.Invoke(payload);
     }
 
-    private async Task ConnectLiveDanmakuAsync(long realRoomId, CancellationToken ct)
+    private async Task ConnectLiveDanmakuAsync(long realRoomId, bool includeHistory, CancellationToken ct)
     {
-        var hostInfo = await _api.GetLiveDanmuInfoAsync(realRoomId, ct);
-        if (hostInfo is null || ct.IsCancellationRequested) return;
+        ChatConnectionState = "connecting";
 
-        var uid = _userProvider()?.Mid ?? 0;
+        if (includeHistory)
+        {
+            var history = await _api.GetLiveDanmuHistoryAsync(realRoomId, ct);
+            if (!ct.IsCancellationRequested && history.Count > 0)
+            {
+                Application.Current?.Dispatcher.InvokeAsync(() =>
+                {
+                    if (Detail?.RoomId != realRoomId) return;
+                    foreach (var h in history.TakeLast(20))
+                    {
+                        ChatMessages.Add(h);
+                    }
+                    ChatAppended?.Invoke();
+                });
+            }
+        }
+
+        var hostInfo = await _api.GetLiveDanmuInfoAsync(realRoomId, ct);
+        if (hostInfo is null || ct.IsCancellationRequested)
+        {
+            if (!ct.IsCancellationRequested) ChatConnectionState = "disconnected";
+            return;
+        }
+
+        // Match the exact cookie identity used to obtain the danmaku auth token
+        var uid = long.TryParse(_api.GetCookieValue("DedeUserID"), out var cookieUid) && cookieUid > 0
+            ? cookieUid
+            : (_userProvider()?.Mid ?? 0);
         var buvid = _api.GetCookieValue("buvid3") ?? string.Empty;
-        await _danmakuClient.ConnectAsync(realRoomId, uid, buvid, hostInfo);
+
+        await _danmakuClient.ConnectAsync(
+            realRoomId,
+            uid,
+            buvid,
+            hostInfo,
+            refreshCt => _api.GetLiveDanmuInfoAsync(realRoomId, refreshCt));
+    }
+
+    private void OnChatConnectionStateChangedFromClient(string state)
+    {
+        Application.Current?.Dispatcher.InvokeAsync(() => ChatConnectionState = state);
     }
 
     private void OnLiveChatMessageReceived(LiveChatMessage msg)
     {
         Application.Current?.Dispatcher.InvokeAsync(() =>
         {
-            ChatMessages.Add(msg);
-            while (ChatMessages.Count > 240)
+            // Deduplicate WebSocket echo of our own just-sent chat message
+            if (!msg.IsSystem && !msg.IsSuperChat && _recentSelfSent.Count > 0)
             {
-                ChatMessages.RemoveAt(0);
+                var now = DateTimeOffset.UtcNow;
+                _recentSelfSent.RemoveAll(x => (now - x.SentAt).TotalSeconds > 6);
+                var idx = _recentSelfSent.FindIndex(x => string.Equals(x.Text, msg.Content, StringComparison.Ordinal));
+                if (idx >= 0)
+                {
+                    _recentSelfSent.RemoveAt(idx);
+                    return;
+                }
             }
-            ChatAppended?.Invoke();
+
+            AppendChatItemOnUiThread(msg);
 
             if (!msg.IsSystem)
             {
                 LiveDanmakuPushed?.Invoke(msg.Content, msg.ColorHex, false);
             }
         });
+    }
+
+    private void AppendChatItemOnUiThread(LiveChatMessage msg)
+    {
+        ChatMessages.Add(msg);
+        while (ChatMessages.Count > 240)
+        {
+            ChatMessages.RemoveAt(0);
+        }
+        ChatAppended?.Invoke();
     }
 
     private void OnWatchedTextUpdated(string watched)
@@ -242,6 +349,21 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
+    public async Task ReconnectChatAsync()
+    {
+        if (Detail is null) return;
+        try
+        {
+            await ConnectLiveDanmakuAsync(Detail.RoomId, includeHistory: false, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            ChatConnectionState = "disconnected";
+            _notify($"重连弹幕服务器失败：{ex.Message}");
+        }
+    }
+
+    [RelayCommand]
     public async Task SendChatAsync()
     {
         if (Detail is null || string.IsNullOrWhiteSpace(ChatInput) || IsSendingChat) return;
@@ -253,12 +375,27 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
             if (ok)
             {
                 ChatInput = string.Empty;
+                var selfName = _userProvider()?.UserName;
+                if (string.IsNullOrWhiteSpace(selfName)) selfName = "我";
+
+                _recentSelfSent.Add((text, DateTimeOffset.UtcNow));
+                AppendChatItemOnUiThread(new LiveChatMessage
+                {
+                    UserName = selfName,
+                    Content = text,
+                    ColorHex = "#FFFFFF",
+                    IsSelf = true
+                });
                 LiveDanmakuPushed?.Invoke(text, "#FFFFFF", true);
             }
             else
             {
                 _notify(msg);
             }
+        }
+        catch (Exception ex)
+        {
+            _notify($"发送弹幕失败：{ex.Message}");
         }
         finally
         {
@@ -280,17 +417,43 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     public void ToggleChatPanel() => IsChatPanelOpen = !IsChatPanelOpen;
 
     [RelayCommand]
+    public void ToggleSharePanel() => IsSharePanelOpen = !IsSharePanelOpen;
+
+    [RelayCommand]
+    public void CloseSharePanel() => IsSharePanelOpen = false;
+
+    [RelayCommand]
     public void CopyRoomLink()
     {
         if (Detail is null) return;
         Clipboard.SetText($"https://live.bilibili.com/{Detail.RoomId}");
+        IsSharePanelOpen = false;
         _notify($"已复制直播间链接：{Detail.RoomId}");
+    }
+
+    [RelayCommand]
+    public void CopyShareSummary()
+    {
+        if (Detail is null) return;
+        Clipboard.SetText($"【{Detail.AnchorName} 的直播间】{Detail.Title} https://live.bilibili.com/{Detail.RoomId}");
+        IsSharePanelOpen = false;
+        _notify("已复制直播间标题与分享链接");
+    }
+
+    [RelayCommand]
+    public void CopyRoomId()
+    {
+        if (Detail is null) return;
+        Clipboard.SetText(Detail.RoomId.ToString());
+        IsSharePanelOpen = false;
+        _notify($"已复制房间号：{Detail.RoomId}");
     }
 
     [RelayCommand]
     public void OpenInBrowser()
     {
         if (Detail is null) return;
+        IsSharePanelOpen = false;
         ExternalAuthService.OpenInExternalBrowser($"https://live.bilibili.com/{Detail.RoomId}");
     }
 
@@ -303,6 +466,7 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
         if (root.TryGetProperty("danmakuOpacity", out var dop) && dop.ValueKind == JsonValueKind.Number) { settings.DanmakuOpacity = dop.GetDouble(); changed = true; }
         if (root.TryGetProperty("danmakuScale", out var ds) && ds.ValueKind == JsonValueKind.Number) { settings.DanmakuScale = ds.GetDouble(); changed = true; }
         if (root.TryGetProperty("danmakuArea", out var da) && da.ValueKind == JsonValueKind.Number) { settings.DanmakuAreaRatio = da.GetDouble(); changed = true; }
+        if (root.TryGetProperty("danmakuStroke", out var dst) && dst.ValueKind == JsonValueKind.String) { settings.DanmakuStroke = dst.GetString() ?? "heavy"; changed = true; }
         if (changed) _saveSettings(settings);
     }
 
@@ -312,6 +476,7 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     {
         _loadCts?.Cancel();
         IsPlaying = false;
+        ChatConnectionState = "disconnected";
         _ = _danmakuClient.DisconnectAsync();
         StopRequested?.Invoke();
     }

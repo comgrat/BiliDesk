@@ -33,6 +33,7 @@ public partial class PlayerView : UserControl
     {
         if (_boundVm is not null)
         {
+            _boundVm.PropertyChanged -= OnBoundVmPropertyChanged;
             _boundVm.PlayerLoadRequested -= OnPlayerLoadRequested;
             _boundVm.DanmakuUpdated -= OnDanmakuUpdated;
             _boundVm.LocalDanmakuAppended -= OnLocalDanmakuAppended;
@@ -47,6 +48,7 @@ public partial class PlayerView : UserControl
         _boundVm = e.NewValue as PlayerViewModel;
         if (_boundVm is not null)
         {
+            _boundVm.PropertyChanged += OnBoundVmPropertyChanged;
             _boundVm.PlayerLoadRequested += OnPlayerLoadRequested;
             _boundVm.DanmakuUpdated += OnDanmakuUpdated;
             _boundVm.LocalDanmakuAppended += OnLocalDanmakuAppended;
@@ -81,12 +83,28 @@ public partial class PlayerView : UserControl
         PlayerHost.PlayerSettingsChanged += OnPlayerSettingsChanged;
     }
 
+    private void OnBoundVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PlayerViewModel.Detail))
+        {
+            WatchScrollViewer.ScrollToTop();
+        }
+    }
+
     private void OnPlayerLoadRequested(object payload) => PlayerHost.SendMessage(payload);
     private void OnDanmakuUpdated(object payload) => PlayerHost.SendMessage(payload);
     private void OnLocalDanmakuAppended(string text, string color) => PlayerHost.AppendLocalDanmaku(text, color);
     private void OnSeekRequested(double seconds) => PlayerHost.SeekTo(seconds);
-    private void OnFocusCommentBoxRequested() => CommentInputBox.Focus();
-    private void OnFocusThreadBoxRequested() => ThreadInputBox.Focus();
+    private void OnFocusCommentBoxRequested()
+    {
+        CommentInputBox.BringIntoView();
+        CommentInputBox.Focus();
+    }
+    private void OnFocusThreadBoxRequested()
+    {
+        ThreadInputBox.BringIntoView();
+        ThreadInputBox.Focus();
+    }
     private void OnTogglePlayRequested() => PlayerHost.TogglePlayPause();
     private void OnStopRequested() => PlayerHost.StopPlayback();
     private void OnPlayStateChanged(bool isPlaying)

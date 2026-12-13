@@ -34,7 +34,10 @@
   const danmakuPopover = document.getElementById("danmakuPopover");
   const dmEnabled = document.getElementById("dmEnabled");
   const dmOpacity = document.getElementById("dmOpacity");
+  const dmOpacityVal = document.getElementById("dmOpacityVal");
   const dmScale = document.getElementById("dmScale");
+  const dmScaleVal = document.getElementById("dmScaleVal");
+  const dmStroke = document.getElementById("dmStroke");
   const dmArea = document.getElementById("dmArea");
 
   const btnAudioOnly = document.getElementById("btnAudioOnly");
@@ -1212,14 +1215,55 @@
   }
 
   // =========================================================================
-  // 2. 60fps High-DPI Canvas Danmaku Engine
+  // 2. 60fps High-DPI Canvas Danmaku Engine (Exact Interval Anti-Overlap + Crisp Stroke)
   // =========================================================================
+
+  const DM_FONT_STACK = '"Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif';
+
+  function isDarkHexColor(hex) {
+    if (typeof hex !== "string") return false;
+    const raw = hex.startsWith("#") ? hex.slice(1) : hex;
+    if (raw.length !== 6) return false;
+    const r = parseInt(raw.slice(0, 2), 16);
+    const g = parseInt(raw.slice(2, 4), 16);
+    const b = parseInt(raw.slice(4, 6), 16);
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return false;
+    return 0.299 * r + 0.587 * g + 0.114 * b < 48;
+  }
+
+  function findFreeVerticalSlot(blocked, minY, maxY, height, fromBottom = false) {
+    if (maxY - minY < height) return -1;
+    if (!fromBottom) {
+      blocked.sort((a, b) => a[0] - b[0]);
+      let cursor = minY;
+      for (let i = 0; i < blocked.length; i++) {
+        const [start, end] = blocked[i];
+        if (end <= cursor) continue;
+        if (start >= cursor + height) return cursor;
+        cursor = Math.max(cursor, end);
+        if (cursor + height > maxY) return -1;
+      }
+      return cursor + height <= maxY ? cursor : -1;
+    }
+
+    blocked.sort((a, b) => b[1] - a[1]);
+    let cursor = maxY;
+    for (let i = 0; i < blocked.length; i++) {
+      const [start, end] = blocked[i];
+      if (start >= cursor) continue;
+      if (end <= cursor - height) return cursor - height;
+      cursor = Math.min(cursor, start);
+      if (cursor - height < minY) return -1;
+    }
+    return cursor - height >= minY ? cursor - height : -1;
+  }
 
   const dmEngine = {
     enabled: true,
     opacity: 0.85,
     scale: 1.0,
     areaRatio: 0.65,
+    strokeMode: "heavy", // heavy | standard | shadow
     items: [],
     cursor: 0,
     activeScroll: [],
@@ -1227,6 +1271,7 @@
     lastFrameMs: 0,
     viewW: 0,
     viewH: 0,
+    dpr: 1,
     canvasHasContent: false,
     needsStaticRedraw: false,
 
@@ -1257,9 +1302,10 @@
       if (w <= 0 || h <= 0) return;
       const targetW = Math.floor(w * dpr);
       const targetH = Math.floor(h * dpr);
-      if (canvas.width !== targetW || canvas.height !== targetH || this.viewW !== w || this.viewH !== h) {
+      if (canvas.width !== targetW || canvas.height !== targetH || this.viewW !== w || this.viewH !== h || this.dpr !== dpr) {
         this.viewW = w;
         this.viewH = h;
+        this.dpr = dpr;
         canvas.width = targetW;
         canvas.height = targetH;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1278,74 +1324,148 @@
     spawn(item) {
       const w = this.viewW || stage.clientWidth;
       const h = this.viewH || stage.clientHeight;
-      if (w <= 0 || h <= 0) return;
-      const fontSize = Math.round(Math.max(15, Math.min(34, (item.s || 25) * 0.86 * this.scale)));
-      ctx.font = `600 ${fontSize}px "Microsoft YaHei UI", "Segoe UI", sans-serif`;
-      const textWidth = ctx.measureText(item.text).width;
-      const lineH = fontSize + 8;
-      const maxLanes = Math.max(1, Math.floor((h * this.areaRatio - 16) / lineH));
+      if (w <= 0 || h <= 0 || !item || !item.text) return;
+
+      const rawSize = Number(item.s) || 25;
+      const fontSize = Math.round(clamp(rawSize * 0.88 * this.scale, 14, 44));
+      const fontStr = `700 ${fontSize}px ${DM_FONT_STACK}`;
+      ctx.font = fontStr;
+      const textWidth = Math.ceil(ctx.measureText(item.text).width);
+      const strokePad = Math.ceil(Math.max(2, fontSize * 0.12));
+      const boxHeight = Math.ceil(fontSize * 1.24) + strokePad * 2;
+      const gapY = Math.max(6, Math.round(fontSize * 0.24));
+      const gapX = Math.max(28, Math.round(fontSize * 1.1));
+
+      const areaTop = 12;
+      const areaBottom = Math.min(h - 52, Math.max(areaTop + boxHeight, Math.floor(h * this.areaRatio)));
+      const color = item.c || "#FFFFFF";
+      const isDark = isDarkHexColor(color);
 
       if (item.m === 4 || item.m === 5) {
-        // Top (5) or bottom (4) fixed
+        // Top (5) or bottom (4) fixed: exact vertical-interval placement prevents mixed-size overlap
         const isBottom = item.m === 4;
-        let lane = 0;
-        for (; lane < maxLanes; lane++) {
-          const occupied = this.activeFixed.some((f) => f.isBottom === isBottom && f.lane === lane);
-          if (!occupied) break;
+        const blocked = [];
+        for (const f of this.activeFixed) {
+          if (f.isBottom !== isBottom) continue;
+          const pad = Math.max(gapY, f.gapY);
+          blocked.push([f.y - pad, f.y + f.boxHeight + pad]);
         }
-        if (lane >= maxLanes) return;
-        const y = isBottom ? h - 56 - lane * lineH : 16 + (lane + 1) * lineH;
+
+        const y = isBottom
+          ? findFreeVerticalSlot(blocked, areaTop, h - 56, boxHeight, true)
+          : findFreeVerticalSlot(blocked, areaTop, areaBottom, boxHeight, false);
+        if (y < 0) return;
+
         this.activeFixed.push({
           text: item.text,
-          color: item.c || "#FFFFFF",
+          color,
+          isDark,
           fontSize,
-          x: (w - textWidth) / 2,
+          fontStr,
+          strokePad,
+          boxHeight,
+          gapY,
+          width: textWidth,
+          x: Math.max(10, (w - textWidth) / 2),
           y,
-          lane,
           isBottom,
+          isSelf: Boolean(item.self),
           ttl: 4.0
         });
         return;
       }
 
-      // Scrolling danmaku
+      // Scrolling danmaku: find all active items that would horizontally collide or be caught up
       const speed = (w + textWidth) / 8.5; // pixels/sec
-      let bestLane = -1;
-      for (let lane = 0; lane < maxLanes; lane++) {
-        let collision = false;
-        for (const d of this.activeScroll) {
-          if (d.lane !== lane) continue;
-          const tailX = d.x + d.width + 24;
-          if (tailX > w) {
-            collision = true;
-            break;
-          }
-          // Catch-up check
-          const timeToFinishPrev = (d.x + d.width) / d.speed;
-          const timeToReachEdgeNew = w / speed;
-          if (timeToReachEdgeNew < timeToFinishPrev) {
-            collision = true;
-            break;
+      const spawnX = w + 10;
+      const blocked = [];
+      for (const d of this.activeScroll) {
+        const horizGap = Math.max(gapX, d.gapX);
+        const tailX = d.x + d.width + horizGap;
+        let horizConflict = tailX > w;
+        if (!horizConflict) {
+          const timePrevExit = (d.x + d.width + horizGap) / d.speed;
+          const timeNewReachLeft = spawnX / speed;
+          if (timeNewReachLeft < timePrevExit) {
+            horizConflict = true;
           }
         }
-        if (!collision) {
-          bestLane = lane;
-          break;
+        if (horizConflict) {
+          const pad = Math.max(gapY, d.gapY);
+          blocked.push([d.y - pad, d.y + d.boxHeight + pad]);
         }
       }
-      if (bestLane === -1) return;
+
+      const y = findFreeVerticalSlot(blocked, areaTop, areaBottom, boxHeight, false);
+      if (y < 0) return;
 
       this.activeScroll.push({
         text: item.text,
-        color: item.c || "#FFFFFF",
+        color,
+        isDark,
         fontSize,
+        fontStr,
+        strokePad,
+        boxHeight,
+        gapY,
+        gapX,
         width: textWidth,
-        x: w + 8,
-        y: 16 + (bestLane + 1) * lineH,
+        x: spawnX,
+        y,
         speed,
-        lane: bestLane,
         isSelf: Boolean(item.self)
       });
+    },
+
+    drawItem(d) {
+      const textY = d.y + d.strokePad;
+      ctx.font = d.fontStr;
+
+      if (d.isSelf) {
+        ctx.save();
+        ctx.strokeStyle = "#fb7299";
+        ctx.fillStyle = "rgba(251, 114, 153, 0.16)";
+        ctx.lineWidth = 1.6;
+        const rx = d.x - 6;
+        const ry = d.y;
+        const rw = d.width + 12;
+        const rh = d.boxHeight;
+        if (ctx.roundRect) {
+          ctx.beginPath();
+          ctx.roundRect(rx, ry, rw, rh, 6);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.fillRect(rx, ry, rw, rh);
+          ctx.strokeRect(rx, ry, rw, rh);
+        }
+        ctx.restore();
+      }
+
+      const strokeRgb = d.isDark ? "255, 255, 255" : "0, 0, 0";
+      if (this.strokeMode === "shadow") {
+        ctx.lineWidth = Math.max(2.4, d.fontSize * 0.11);
+        ctx.strokeStyle = `rgba(${strokeRgb}, 0.72)`;
+        ctx.strokeText(d.text, d.x + 1.5, textY + 1.5);
+        ctx.lineWidth = Math.max(2.0, d.fontSize * 0.09);
+        ctx.strokeStyle = `rgba(${strokeRgb}, 0.85)`;
+        ctx.strokeText(d.text, d.x, textY);
+      } else if (this.strokeMode === "standard") {
+        ctx.lineWidth = Math.max(3.4, d.fontSize * 0.16);
+        ctx.strokeStyle = `rgba(${strokeRgb}, 0.92)`;
+        ctx.strokeText(d.text, d.x, textY);
+      } else {
+        // Default "heavy" (重墨描边): crisp outer outline + subtle depth drop stroke for maximum legibility
+        ctx.lineWidth = Math.max(4.6, d.fontSize * 0.22);
+        ctx.strokeStyle = `rgba(${strokeRgb}, 0.56)`;
+        ctx.strokeText(d.text, d.x + 1, textY + 1.5);
+        ctx.lineWidth = Math.max(4.2, d.fontSize * 0.20);
+        ctx.strokeStyle = `rgba(${strokeRgb}, 0.96)`;
+        ctx.strokeText(d.text, d.x, textY);
+      }
+
+      ctx.fillStyle = d.color;
+      ctx.fillText(d.text, d.x, textY);
     },
 
     spawnSelf(text, color = "#FFFFFF") {
@@ -1402,28 +1522,19 @@
 
       ctx.save();
       ctx.globalAlpha = this.opacity;
+      ctx.textBaseline = "top";
       ctx.lineJoin = "round";
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "rgba(0, 0, 0, 0.78)";
+      ctx.lineCap = "round";
+      ctx.miterLimit = 2;
 
       for (let i = this.activeScroll.length - 1; i >= 0; i--) {
         const d = this.activeScroll[i];
         if (playing) d.x -= d.speed * dt * (video.playbackRate || 1);
-        if (d.x + d.width < -10) {
+        if (d.x + d.width < -16) {
           this.activeScroll.splice(i, 1);
           continue;
         }
-        ctx.font = `600 ${d.fontSize}px "Microsoft YaHei UI", "Segoe UI", sans-serif`;
-        if (d.isSelf) {
-          ctx.save();
-          ctx.strokeStyle = "#fb7299";
-          ctx.lineWidth = 1.6;
-          ctx.strokeRect(d.x - 6, d.y - d.fontSize + 2, d.width + 12, d.fontSize + 6);
-          ctx.restore();
-        }
-        ctx.strokeText(d.text, d.x, d.y);
-        ctx.fillStyle = d.color;
-        ctx.fillText(d.text, d.x, d.y);
+        this.drawItem(d);
       }
 
       for (let i = this.activeFixed.length - 1; i >= 0; i--) {
@@ -1433,10 +1544,7 @@
           this.activeFixed.splice(i, 1);
           continue;
         }
-        ctx.font = `600 ${f.fontSize}px "Microsoft YaHei UI", "Segoe UI", sans-serif`;
-        ctx.strokeText(f.text, f.x, f.y);
-        ctx.fillStyle = f.color;
-        ctx.fillText(f.text, f.x, f.y);
+        this.drawItem(f);
       }
 
       ctx.restore();
@@ -1508,10 +1616,14 @@
       dmEngine.opacity = payload.settings.danmakuOpacity ?? 0.85;
       dmEngine.scale = payload.settings.danmakuScale ?? 1.0;
       dmEngine.areaRatio = payload.settings.danmakuArea ?? 0.65;
+      dmEngine.strokeMode = payload.settings.danmakuStroke || localStorage.getItem("bilidesk_dm_stroke") || "heavy";
       btnDanmaku.classList.toggle("active", dmEngine.enabled);
       dmEnabled.checked = dmEngine.enabled;
       dmOpacity.value = String(dmEngine.opacity);
+      if (dmOpacityVal) dmOpacityVal.textContent = `${Math.round(dmEngine.opacity * 100)}%`;
       dmScale.value = String(dmEngine.scale);
+      if (dmScaleVal) dmScaleVal.textContent = `${Number(dmEngine.scale).toFixed(1)}x`;
+      if (dmStroke) dmStroke.value = dmEngine.strokeMode;
       dmArea.value = String(dmEngine.areaRatio);
     }
 
@@ -1793,14 +1905,24 @@
 
   dmOpacity.addEventListener("input", () => {
     dmEngine.opacity = parseFloat(dmOpacity.value);
+    if (dmOpacityVal) dmOpacityVal.textContent = `${Math.round(dmEngine.opacity * 100)}%`;
     dmEngine.needsStaticRedraw = true;
     postToHost("settingsChanged", { danmakuOpacity: dmEngine.opacity });
   });
   dmScale.addEventListener("input", () => {
     dmEngine.scale = parseFloat(dmScale.value);
+    if (dmScaleVal) dmScaleVal.textContent = `${dmEngine.scale.toFixed(1)}x`;
     dmEngine.needsStaticRedraw = true;
     postToHost("settingsChanged", { danmakuScale: dmEngine.scale });
   });
+  if (dmStroke) {
+    dmStroke.addEventListener("change", () => {
+      dmEngine.strokeMode = dmStroke.value || "heavy";
+      try { localStorage.setItem("bilidesk_dm_stroke", dmEngine.strokeMode); } catch {}
+      dmEngine.needsStaticRedraw = true;
+      postToHost("settingsChanged", { danmakuStroke: dmEngine.strokeMode });
+    });
+  }
   dmArea.addEventListener("change", () => {
     dmEngine.areaRatio = parseFloat(dmArea.value);
     postToHost("settingsChanged", { danmakuArea: dmEngine.areaRatio });
