@@ -59,7 +59,10 @@ let persistFailed = false
 async function api(method, args) {
   switch (method) {
     case 'Restore': case 'OfficialSession': throw Error('私有方法')
-    case 'WebLogin': return webLogin(win, backend)
+    case 'WebLogin':
+      await backend.call('CancelQr')
+      await backend.call('CancelExtension')
+      return webLogin(win, backend)
     case 'PersistentLogin': return !persistFailed && storage.persistent()
     case 'Logout':
       await backend.call('Logout')

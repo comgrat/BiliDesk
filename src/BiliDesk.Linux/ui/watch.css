@@ -12,7 +12,26 @@
 #player .watch-side { flex: 0 0 var(--watch-width); border-left: 1px solid var(--line) }
 #player .watch-stage { position: relative; flex: 1; min-height: 0; background: #050608 }
 #player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
-:is(.mini,.fullscreen) #player :is(.watch-side,.watch-info,.watch-main > .watch-form) { display: none }
+:is(.mini,.fullscreen) #player :is(.watch-side,.watch-info,.watch-main > .watch-form),
+#player.floating :is(.watch-side,.watch-info,.watch-main > .watch-form) { display: none }
+#floatBar { display: none }
+body:not(.mini,.fullscreen) #player.floating {
+  position: absolute; right: 16px; bottom: calc(var(--dock-height) + 14px); z-index: 10;
+  width: 320px; border-radius: 12px; overflow: hidden; background: var(--raised);
+  outline: 1px solid var(--border); box-shadow: 0 8px 28px #0006;
+}
+body:not(.mini,.fullscreen) #player.floating.float-left { right: auto; left: 16px }
+body:not(.mini,.fullscreen) #player.floating .watch-layout { height: 180px }
+body:not(.mini,.fullscreen) #player.floating #floatBar {
+  display: flex; align-items: center; gap: 4px; padding: 0 5px 0 10px; height: 32px;
+}
+#floatTitle { flex: 1; font-size: 12px; font-weight: 500 }
+#player #floatBar button {
+  height: 24px; padding: 0 6px; min-width: 24px; border: none; border-radius: 6px; font-size: 11px;
+}
+#player #floatBar #floatSide { font-size: 16px }
+#player #floatBar #floatStop:hover { color: white; background: #cf314a }
+#player #floatBar #floatStop svg { width: 11px; height: 11px }
 #player .watch-status {
   position: absolute; top: 16px; left: 50%; transform: translateX(-50%); width: max-content;
   max-width: 94%; overflow-wrap: anywhere; border: 1px solid #343b50; border-radius: 10px;

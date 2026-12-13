@@ -111,6 +111,50 @@ async function test() {
         video.getVideoPlaybackQuality().totalVideoFrames > 0 && video.webkitAudioDecodedByteCount > 0
     })
   }
+  // Retain references in the renderer so replacing either the frame, its
+  // document or its media source cannot pass as uninterrupted playback.
+  const rememberPlayback = () => page.evaluate(() => {
+    const iframe = document.querySelector('#player iframe')
+    const video = iframe.contentDocument.querySelector('video')
+    window.fixturePlayback = { iframe, video, source: video.currentSrc, time: video.currentTime }
+  })
+  const samePlayback = async () => {
+    assert(await page.evaluate(() => {
+      const { iframe, video, source, time } = window.fixturePlayback
+      return document.querySelector('#player iframe') === iframe &&
+        iframe.contentDocument.querySelector('video') === video &&
+        video.currentSrc === source && video.currentTime >= time && !video.paused
+    }), 'Browsing must preserve the same player, media source and position')
+  }
+  const floating = async () => {
+    await see('#dock')
+    await see('#floatBar')
+    await page.waitForFunction(() => {
+      const { iframe } = window.fixturePlayback
+      return iframe.contentDocument.querySelector('#stage').classList.contains('mini-mode')
+    })
+    const box = await page.locator('#player iframe').boundingBox()
+    assert.equal(box.width, 320)
+    assert.equal(box.height, 180)
+    assert(box.y + box.height <= (await page.locator('#dock').boundingBox()).y)
+    assert(await page.locator('#player .watch-side').isHidden())
+    await samePlayback()
+    await page.evaluate(() => {
+      const state = window.fixturePlayback
+      state.time = state.video.currentTime
+      state.frames = state.video.getVideoPlaybackQuality().totalVideoFrames
+    })
+    await page.waitForFunction(() => {
+      const { video, time, frames } = window.fixturePlayback
+      return video.currentTime > time + 0.12 && video.getVideoPlaybackQuality().totalVideoFrames > frames
+    })
+  }
+  const closeFloating = async () => {
+    await click('#floatStop')
+    assert(await page.locator('#player').isHidden())
+    assert(await page.locator('#dock').isHidden())
+    assert.equal(await page.locator('#player iframe').count(), 0)
+  }
   await see(cover)
   await shot('home')
   await click('[data-tab="popular"]')
@@ -155,10 +199,42 @@ async function test() {
   await see('#miniBar')
   await shot('mini')
   await click('#miniBar [data-window=restore]')
+  await rememberPlayback()
+  await click('#back')
+  await see('#grid :text("Linux 开发")')
+  await floating()
   await nav('home')
-  await see('#dock')
+  await floating()
+  await shot('floating-video')
+  const right = await page.locator('#player').boundingBox()
+  await click('#floatSide')
+  assert((await page.locator('#player').boundingBox()).x < right.x)
+  await click('#floatSide')
+  await frame.locator('#video').press('Control+k')
+  await see('#searchInput:focus')
+  await frame.locator('#video').press('p')
+  await see('#miniBar')
+  await click('#miniBar [data-window=restore]')
+  await see('#floatBar')
+  await frame.locator('#video').press('f')
+  await see('body.fullscreen')
+  await frame.locator('#video').press('Escape')
+  await see('#floatBar')
+  await frame.locator('#video').dblclick({ position: { x: 160, y: 50 } })
+  await see('body.fullscreen')
+  await frame.locator('#video').press('Escape')
+  await see('#floatBar')
+  await nav('settings')
+  await floating()
+  await click('#floatReturn')
+  await see('.watch-side')
+  await samePlayback()
+  await nav('home')
   await click('#return')
   await playing()
+  await samePlayback()
+  await nav('home')
+  await closeFloating()
   console.log('Home, search, login dialog, theme, DASH A/V, playback controls, parts, comments, danmaku and mini mode OK')
   await nav('bangumi')
   await click('[data-tab=popular]')
@@ -172,6 +248,16 @@ async function test() {
   await see('.watch-chat :text("直播弹幕")')
   await playing()
   await shot('live')
+  await rememberPlayback()
+  await nav('home')
+  await floating()
+  await shot('floating-live')
+  await click('#floatReturn')
+  await see('.watch-chat')
+  await samePlayback()
+  await nav('home')
+  await closeFloating()
+  console.log('Video and live floating playback, uninterrupted progress, position, shortcuts, return and stop OK')
   console.log('Series, HLS-fMP4 A/V and live chat OK')
   await require('./interactions.cjs')(page)
   assert.deepEqual(errors, [])

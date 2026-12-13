@@ -12,6 +12,7 @@ public sealed class ExternalAuthService
     private readonly CredentialStore _store;
     private readonly LocalMediaServer _server;
     private readonly object _stateLock = new();
+    private long _attempt;
 
     private string? _pendingState;
     private DateTimeOffset _stateExpiresAt = DateTimeOffset.MinValue;
@@ -48,6 +49,7 @@ public sealed class ExternalAuthService
 
         lock (_stateLock)
         {
+            InvalidateAttempt();
             _pendingState = state;
             _stateExpiresAt = DateTimeOffset.UtcNow.AddMinutes(8);
         }
@@ -64,8 +66,52 @@ public sealed class ExternalAuthService
     {
         lock (_stateLock)
         {
-            _pendingState = null;
-            _stateExpiresAt = DateTimeOffset.MinValue;
+            if (_pendingState is not null) InvalidateAttempt();
+        }
+    }
+
+    // All login methods compete for the same session. Check the attempt and
+    // publish its verified cookies under one lock, never during a network await.
+    private long InvalidateAttempt()
+    {
+        _pendingState = null;
+        _stateExpiresAt = DateTimeOffset.MinValue;
+        return ++_attempt;
+    }
+
+    public long BeginQrAttempt()
+    {
+        lock (_stateLock) return InvalidateAttempt();
+    }
+
+    public void CancelAttempt(long attempt)
+    {
+        lock (_stateLock)
+        {
+            if (_attempt == attempt) InvalidateAttempt();
+        }
+    }
+
+    public void CancelAllAttempts()
+    {
+        lock (_stateLock) InvalidateAttempt();
+    }
+
+    public bool TryCommitQrSession(long attempt, BiliSession session) =>
+        TryCommitSession(attempt, session, CancellationToken.None);
+
+    private bool TryCommitSession(long attempt, BiliSession session, CancellationToken ct)
+    {
+        lock (_stateLock)
+        {
+            if (attempt != _attempt || ct.IsCancellationRequested || !session.HasLoginCookie
+                || (_pendingState is not null && DateTimeOffset.UtcNow >= _stateExpiresAt))
+                return false;
+
+            _store.SaveSession(session);
+            _api.ApplySession(session);
+            InvalidateAttempt();
+            return true;
         }
     }
 
@@ -116,8 +162,10 @@ public sealed class ExternalAuthService
     {
         string? expected;
         DateTimeOffset expiresAt;
+        long attempt;
         lock (_stateLock)
         {
+            attempt = _attempt;
             expected = _pendingState;
             expiresAt = _stateExpiresAt;
         }
@@ -135,49 +183,61 @@ public sealed class ExternalAuthService
             return (false, "授权校验码不匹配，已拒绝请求");
         }
 
-        var (ok, message, nav) = await ValidateAndPersistCookiesAsync(cookies, null);
+        var (ok, message, nav) = await ValidateAttemptAsync(attempt, cookies, null, CancellationToken.None);
         if (ok && nav is not null)
         {
-            CancelPendingAuth();
             AuthSucceeded?.Invoke(nav);
         }
         return (ok, message);
     }
 
-    public async Task<(bool Ok, string Message, UserNavInfo? Nav)> ValidateAndPersistCookiesAsync(
+    public Task<(bool Ok, string Message, UserNavInfo? Nav)> ValidateAndPersistCookiesAsync(
         Dictionary<string, string> cookies,
         string? refreshToken,
         CancellationToken ct = default)
+    {
+        long attempt;
+        lock (_stateLock)
+        {
+            ct.ThrowIfCancellationRequested();
+            attempt = InvalidateAttempt();
+        }
+        return ValidateAttemptAsync(attempt, cookies, refreshToken, ct);
+    }
+
+    private async Task<(bool Ok, string Message, UserNavInfo? Nav)> ValidateAttemptAsync(
+        long attempt, Dictionary<string, string> cookies, string? refreshToken, CancellationToken ct)
     {
         if (!cookies.TryGetValue("SESSDATA", out var sess) || string.IsNullOrWhiteSpace(sess))
         {
             return (false, "未检测到 B 站登录 Cookie（SESSDATA），请先在浏览器中登录 B 站后再授权", null);
         }
 
-        var previous = _api.ExportSession();
         var incoming = new BiliSession
         {
             Cookies = new Dictionary<string, string>(cookies, StringComparer.OrdinalIgnoreCase),
             RefreshToken = refreshToken
         };
 
-        _api.ApplySession(incoming);
         try
         {
-            var nav = await _api.GetNavAsync(ct);
+            // Failed or superseded logins must not overwrite the live cookie jar,
+            // including when the HTTP handler accepts Set-Cookie automatically.
+            using var verifier = new BiliApiService();
+            verifier.ApplySession(incoming);
+            var nav = await verifier.GetNavAsync(ct);
             if (!nav.IsLogin)
             {
-                _api.ApplySession(previous);
                 return (false, "登录态校验未通过，Cookie 可能已失效", null);
             }
 
-            var finalSession = _api.ExportSession(refreshToken);
-            _store.SaveSession(finalSession);
+            var finalSession = verifier.ExportSession(refreshToken);
+            if (!TryCommitSession(attempt, finalSession, ct))
+                return (false, "授权请求已取消或过期，请重新登录", null);
             return (true, $"欢迎回来，{nav.UserName}", nav);
         }
         catch (Exception ex)
         {
-            _api.ApplySession(previous);
             return (false, $"验证登录态失败：{ex.Message}", null);
         }
     }

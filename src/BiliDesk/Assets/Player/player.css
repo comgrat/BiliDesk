@@ -178,7 +178,7 @@ video {
   padding: 36px 24px 18px;
 }
 
-.stage.mini-mode.desktop-frame .top-bar,
+.stage.mini-mode .top-bar,
 .stage.mini-mode .hide-in-mini,
 .stage.mini-mode #btnAudioOnly,
 .stage.mini-mode #btnSpeed,
@@ -187,9 +187,12 @@ video {
   display: none !important;
 }
 
-.stage.mini-mode .mini-only {
-  display: inline-flex !important;
-  align-items: center;
+@media (max-width: 380px) {
+  .stage.mini-mode .ctrl-left, .stage.mini-mode .ctrl-right { gap: 2px; }
+  .stage.mini-mode .icon-btn { width: 28px; height: 28px; }
+  .stage.mini-mode .time-display { font-size: 11px; min-width: 0; }
+  .stage.mini-mode .controls { padding-inline: 6px; }
+  .stage.mini-mode #danmakuPopover { display: none; }
 }
 
 .stage.live-mode .hide-in-live {

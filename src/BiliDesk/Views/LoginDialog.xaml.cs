@@ -32,7 +32,7 @@ public partial class LoginDialog : Window
         };
     }
 
-    private void OnOfficialWebLoginRequested()
+    private async void OnOfficialWebLoginRequested()
     {
         var webLogin = new OfficialWebLoginWindow(_vm.ExternalAuth, _isDark)
         {
@@ -43,18 +43,20 @@ public partial class LoginDialog : Window
         {
             _vm.NotifyWebLoginSucceeded(webLogin.AuthenticatedUser);
         }
+        else if (IsVisible)
+        {
+            await _vm.RefreshQrCodeAsync();
+        }
     }
 
     private void OnLoginCompleted(UserNavInfo nav)
     {
         AuthenticatedUser = nav;
         DialogResult = true;
-        Close();
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e)
     {
         DialogResult = false;
-        Close();
     }
 }

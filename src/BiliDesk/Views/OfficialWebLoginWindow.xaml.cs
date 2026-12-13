@@ -12,6 +12,8 @@ public partial class OfficialWebLoginWindow : Window
 {
     private readonly ExternalAuthService _authService;
     private readonly DispatcherTimer _cookiePollTimer;
+    private readonly CancellationTokenSource _lifetime = new();
+    private bool _closed;
     private bool _checking;
     private bool _completed;
 
@@ -30,7 +32,14 @@ public partial class OfficialWebLoginWindow : Window
 
         SourceInitialized += (_, _) => WindowBackdropHelper.ApplyWindowChromeEffects(this, isDark, enableMica: false);
         Loaded += async (_, _) => await InitWebViewAsync();
-        Closed += (_, _) => _cookiePollTimer.Stop();
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            _cookiePollTimer.Stop();
+            _lifetime.Cancel();
+            _lifetime.Dispose();
+            AuthWebView.Dispose();
+        };
     }
 
     private async Task InitWebViewAsync()
@@ -44,10 +53,13 @@ public partial class OfficialWebLoginWindow : Window
             Directory.CreateDirectory(dataDir);
 
             var env = await CoreWebView2Environment.CreateAsync(null, dataDir);
+            if (_closed) return;
             await AuthWebView.EnsureCoreWebView2Async(env);
+            if (_closed) return;
 
             // Clear stale SESSDATA so the official login form shows cleanly when re-logging in
             var existing = await AuthWebView.CoreWebView2.CookieManager.GetCookiesAsync("https://www.bilibili.com");
+            if (_closed) return;
             foreach (var c in existing)
             {
                 if (c.Name is "SESSDATA" or "bili_jct" or "DedeUserID")
@@ -59,10 +71,11 @@ public partial class OfficialWebLoginWindow : Window
             AuthWebView.CoreWebView2.Settings.IsStatusBarEnabled = false;
             AuthWebView.CoreWebView2.SourceChanged += (_, _) =>
             {
-                AddressText.Text = AuthWebView.CoreWebView2.Source;
+                if (!_closed) AddressText.Text = AuthWebView.CoreWebView2.Source;
             };
             AuthWebView.CoreWebView2.NavigationCompleted += async (_, _) =>
             {
+                if (_closed) return;
                 LoadingBanner.Visibility = Visibility.Collapsed;
                 await TryCaptureSessionAsync();
             };
@@ -72,18 +85,19 @@ public partial class OfficialWebLoginWindow : Window
         }
         catch (Exception ex)
         {
-            StatusBadge.Text = $" · 初始化失败：{ex.Message}";
+            if (!_closed) StatusBadge.Text = $" · 初始化失败：{ex.Message}";
         }
     }
 
     private async Task TryCaptureSessionAsync()
     {
-        if (_checking || _completed || AuthWebView.CoreWebView2 is null) return;
+        if (_closed || _checking || _completed || AuthWebView.CoreWebView2 is null) return;
         _checking = true;
 
         try
         {
             var cookies = await AuthWebView.CoreWebView2.CookieManager.GetCookiesAsync("https://www.bilibili.com");
+            if (_closed) return;
             var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var c in cookies)
             {
@@ -98,13 +112,13 @@ public partial class OfficialWebLoginWindow : Window
                 _cookiePollTimer.Stop();
                 StatusBadge.Text = " · 已捕获登录态，正在校验...";
 
-                var (ok, msg, nav) = await _authService.ValidateAndPersistCookiesAsync(map, null);
+                var (ok, msg, nav) = await _authService.ValidateAndPersistCookiesAsync(map, null, _lifetime.Token);
+                if (_closed) return;
                 if (ok && nav is not null)
                 {
                     _completed = true;
                     AuthenticatedUser = nav;
                     DialogResult = true;
-                    Close();
                     return;
                 }
 
@@ -125,6 +139,5 @@ public partial class OfficialWebLoginWindow : Window
     private void Close_Click(object sender, RoutedEventArgs e)
     {
         DialogResult = false;
-        Close();
     }
 }

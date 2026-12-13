@@ -44,7 +44,7 @@
                     BorderBrush="{DynamicResource BorderSubtleBrush}"
                     BorderThickness="0,1,0,0"
                     Padding="18,8"
-                    Visibility="{Binding DataContext.IsChromeHidden, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InvertBoolToVis}}">
+                    Visibility="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InvertBoolToVis}}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -101,7 +101,7 @@
                     BorderBrush="{DynamicResource BorderSubtleBrush}"
                     BorderThickness="0,1,0,0"
                     Padding="20,12,20,14"
-                    Visibility="{Binding DataContext.IsChromeHidden, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InvertBoolToVis}}">
+                    Visibility="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InvertBoolToVis}}">
                 <StackPanel>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -304,7 +304,7 @@
 
         <!-- Right Collapsible Dock Panel (collapses completely to 0px in fullscreen & mini-player) -->
         <Grid Grid.Column="1"
-              Visibility="{Binding DataContext.IsChromeHidden, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InvertBoolToVis}}">
+              Visibility="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InvertBoolToVis}}">
             <Border Width="364"
                     Background="{DynamicResource BgSidebarBrush}"
                     BorderBrush="{DynamicResource BorderSubtleBrush}"

@@ -103,6 +103,13 @@ public partial class PlayerHostControl : UserControl
 
             switch (type)
             {
+                case "focusSearch":
+                    (Window.GetWindow(this) as Views.MainWindow)?.FocusSearch();
+                    break;
+                case "goBack":
+                    if (Window.GetWindow(this)?.DataContext is ViewModels.MainViewModel { CanGoBack: true } main)
+                        main.GoBack();
+                    break;
                 case "ready":
                     _isReady = true;
                     InitOverlay.Visibility = Visibility.Collapsed;

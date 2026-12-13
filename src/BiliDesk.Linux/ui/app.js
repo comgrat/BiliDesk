@@ -93,13 +93,22 @@ async function run(action, control) {
   }
 }
 
-// Keep the player mounted when switching views. Its media session belongs
-// to the dock until the user explicitly stops or replaces it.
+// Keep the same frame in the page when switching between playback and
+// browsing. Moving the iframe into another container would restart it.
+function placePlayer() {
+  const floating = !!nowPlaying && route.page !== 'player'
+  $('#player').hidden = !nowPlaying && route.page !== 'player'
+  $('#dock').hidden = !floating
+  player.setFloating(floating)
+}
+
 function updateDock(track) {
   nowPlaying = track
-  $('#dock').hidden = !track || route.page === 'player'
+  placePlayer()
   if (!track) return
-  $('#trackTitle').textContent = $('#miniTitle').textContent = track.title || 'BiliDesk'
+  const title = track.title || 'BiliDesk'
+  $('#trackTitle').textContent = $('#miniTitle').textContent = title
+  $('#floatTitle').textContent = $('#floatTitle').title = title
   $('#trackSubtitle').textContent = track.subtitle || ''
   $('#track').classList.toggle('playing', track.playing)
   $('#trackCover').hidden = !track.coverUrl
@@ -124,10 +133,9 @@ function navigate(next, push = true, refresh = false) {
   currentList = null
   lastRoute.set(route.page, route)
   $('#back').disabled = !history.length
-  $('#player').hidden = route.page !== 'player'
+  placePlayer()
   $('#preferences').hidden = route.page !== 'settings'
-  $('#browse').hidden = !$('#player').hidden || !$('#preferences').hidden
-  $('#dock').hidden = !nowPlaying || route.page === 'player'
+  $('#browse').hidden = route.page === 'player' || !$('#preferences').hidden
   for (const node of $$('[data-page]')) node.classList.toggle('selected', node.dataset.page === route.page)
   $('.accountBox').classList.toggle('selected', route.page === 'space' && user?.mid === route.mid)
   if (route.page === 'settings') renderSettings()
@@ -181,10 +189,15 @@ $('#theme').onclick = () => {
   saveSettings({ themeMode: (settings.themeMode + 1) % 3 })
   toast('已切换至' + themes[settings.themeMode])
 }
-$('#track').onclick = $('#return').onclick = () => openPage('player')
+$('#track').onclick = $('#return').onclick = $('#floatReturn').onclick = () => openPage('player')
 $('#playPause').onclick = () => player.togglePlay()
-$('#mini').onclick = () => { openPage('player'); player.toggleMini() }
-$('#stop').onclick = () => { player.stop(); updateDock(null) }
+$('#mini').onclick = () => player.toggleMini()
+$('#stop').onclick = $('#floatStop').onclick = () => { player.stop(); updateDock(null) }
+$('#floatSide').onclick = event => {
+  const left = $('#player').classList.toggle('float-left')
+  event.currentTarget.textContent = left ? '→' : '←'
+  event.currentTarget.title = left ? '移到右下角' : '移到左下角'
+}
 
 window.addEventListener('desk-mode', ({ detail }) => {
   document.body.classList.toggle('mini', detail.mini)
@@ -200,7 +213,8 @@ document.addEventListener('keydown', async event => {
   } else if (event.altKey && event.code === 'ArrowLeft') {
     event.preventDefault()
     back()
-  } else if (route.page === 'player' && !event.target.closest?.('input,textarea,select,[contenteditable]')) {
+  } else if (route.page === 'player' || (nowPlaying &&
+      (document.body.matches('.mini,.fullscreen') || event.code === 'KeyP' || event.code === 'KeyF'))) {
     player.key(event)
   }
 })
@@ -735,17 +749,29 @@ loginDialog.onclose = () => {
 }
 $('#refreshQr').onclick = refreshQr
 $('#webLogin').onclick = event => run(async () => {
+  qrGeneration++
+  $('#refreshQr').textContent = '点击刷新'
+  $('#qrStatus').textContent = '扫码登录已暂停'
   const nav = await api('WebLogin')
   if (nav) await signedIn(nav)
+  else if (loginDialog.open) refreshQr()
 }, event.currentTarget)
 $('#importCookie').onsubmit = event => {
   event.preventDefault()
   const input = $('#importCookie input')
   const cookie = input.value.trim()
   input.value = ''
+  if (cookie) {
+    qrGeneration++
+    $('#refreshQr').textContent = '点击刷新'
+    $('#qrStatus').textContent = '扫码登录已暂停'
+  }
   if (cookie) run(async () => signedIn(await api('ManualLogin', { cookie })), $('#importCookie button'))
 }
 $('#extension').onclick = event => run(async () => {
+  qrGeneration++
+  $('#refreshQr').textContent = '点击刷新'
+  $('#qrStatus').textContent = '扫码登录已暂停'
   extensionPending = true
   const port = await api('BeginExtension')
   $('#loginNotice').textContent = '请在浏览器扩展中确认授权，端口 ' + port + '，8 分钟内有效。'

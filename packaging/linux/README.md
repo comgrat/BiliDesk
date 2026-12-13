@@ -34,7 +34,7 @@ bash packaging/linux/build.sh
 
 ## 测试与发布
 
-[Linux AppImage 工作流](../../.github/workflows/linux.yml) 在 Ubuntu 22.04 上构建，再由 Xvfb 和 Openbox 运行打包后的应用。桌面测试工具及依赖版本见工作流。测试生成 H.264/AAC 片段，检查 DASH 分轨和 HLS-fMP4 解码、播放控制、弹幕、侧栏、窗口切换和偏好保存。账号交互使用模拟数据，避免向真实用户发送消息或消费硬币。游客在线播放检查独立记录，网络或地区限制可能导致该项无法确认。
+[桌面客户端工作流](../../.github/workflows/desktop.yml) 在 Ubuntu 22.04 上构建，再由 Xvfb 和 Openbox 运行打包后的应用。桌面测试工具及依赖版本见工作流。测试生成 H.264/AAC 片段，检查 DASH 分轨和 HLS-fMP4 解码、播放控制、弹幕、侧栏、窗口切换和偏好保存。账号交互使用模拟数据，避免向真实用户发送消息或消费硬币。游客在线播放检查独立记录，网络或地区限制可能导致该项无法确认。
 
 另可用以下命令检查真实游客接口。此命令会联网读取公开内容，不使用已有账号。
 
@@ -43,4 +43,4 @@ dotnet publish src/BiliDesk.Linux -c Release -r linux-x64 --self-contained true 
 node tests/linux/online.cjs dist/service
 ```
 
-分支构建和手动运行只生成 Actions 测试产物。后续发布带有工作流的版本时，`release.published` 触发自动构建和测试，通过后再追加 AppImage 与校验文件。上传步骤不会覆盖已有附件。旧标签仍指向当时的源码，若补发新平台的二进制文件，应在发布记录标出实际构建提交。
+每次推送至 main 都会构建 Windows 和 Linux 测试包。发布时先同步两个项目版本号，并在 `packaging/notes/v版本号.md` 写好发布说明。从 main 手动运行 BiliDesk Desktop，勾选 `publish` 即可在两端测试和校验都通过后创建带附件的 Release。不勾选则仅生成测试包。若通过 GitHub 页面直接发布 Release，工作流也会构建并追加两端的包和校验文件，不覆盖已有附件。

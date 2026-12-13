@@ -493,16 +493,61 @@
                     <views:UserSpaceView DataContext="{Binding UserSpaceVm}"
                                          Visibility="{Binding DataContext.ActiveSection, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EqToVis}, ConverterParameter=space}" />
 
-                    <views:PlayerView x:Name="PlayerViewControl"
-                                      DataContext="{Binding PlayerVm}"
-                                      Visibility="{Binding DataContext.ActiveSection, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EqToVis}, ConverterParameter=player}" />
-
-                    <views:LivePlayerView x:Name="LivePlayerViewControl"
-                                          DataContext="{Binding LivePlayerVm}"
-                                          Visibility="{Binding DataContext.ActiveSection, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EqToVis}, ConverterParameter=liveplayer}" />
-
                     <views:SettingsView DataContext="{Binding SettingsVm}"
                                         Visibility="{Binding DataContext.ActiveSection, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource EqToVis}, ConverterParameter=settings}" />
+
+                    <!-- Resize the original WebView2 in place. Reparenting would reload the stream. -->
+                    <Grid x:Name="PlaybackSurface">
+                        <Grid.Style>
+                            <Style TargetType="Grid">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ShowNowPlayingBar}" Value="True">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Bottom"/>
+                                        <Setter Property="Width" Value="320"/>
+                                        <Setter Property="Height" Value="212"/>
+                                        <Setter Property="Margin" Value="16,0,18,14"/>
+                                    </DataTrigger>
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding ShowNowPlayingBar}" Value="True"/>
+                                            <Condition Binding="{Binding PreviewOnLeft}" Value="True"/>
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="HorizontalAlignment" Value="Left"/>
+                                    </MultiDataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Border Height="32" Background="{DynamicResource BgSurfaceElevatedBrush}"
+                                BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1,1,1,0"
+                                CornerRadius="8,8,0,0" Padding="9,0,3,0"
+                                Visibility="{Binding ShowNowPlayingBar, Converter={StaticResource BoolToVis}}">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Command="{Binding TogglePreviewSideCommand}" Content="⇄" ToolTip="切换左右位置"
+                                            Style="{StaticResource SubtleButtonStyle}" Padding="6,1" Margin="0,0,4,0"/>
+                                    <Button Command="{Binding ReturnToActivePlayerCommand}" Content="回到画面" FontSize="11"
+                                            Style="{StaticResource SubtleButtonStyle}" Padding="7,2"/>
+                                    <Button Command="{Binding CloseBackgroundMediaCommand}" ToolTip="停止播放" Width="26" Height="24"
+                                            Style="{StaticResource IconButtonStyle}">
+                                        <Path Data="{StaticResource GeoWinClose}" Stroke="{DynamicResource TextPrimaryBrush}"
+                                              StrokeThickness="1.3" Width="10" Height="10" Stretch="Uniform"/>
+                                    </Button>
+                                </StackPanel>
+                                <TextBlock Text="{Binding NowPlayingTitle}" ToolTip="{Binding NowPlayingTitle}" VerticalAlignment="Center"
+                                           FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,0,6,0"
+                                           Cursor="Hand" MouseLeftButtonUp="NowPlayingBar_Click"/>
+                            </DockPanel>
+                        </Border>
+                        <views:PlayerView Grid.Row="1" x:Name="PlayerViewControl" DataContext="{Binding PlayerVm}"
+                            Visibility="{Binding DataContext.ShowVideoSurface, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                        <views:LivePlayerView Grid.Row="1" x:Name="LivePlayerViewControl" DataContext="{Binding LivePlayerVm}"
+                            Visibility="{Binding DataContext.ShowLiveSurface, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource BoolToVis}}"/>
+                    </Grid>
 
                     <!-- Global Floating Toast Pill -->
                     <Border VerticalAlignment="Bottom"

@@ -23,6 +23,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _isSidebarCollapsed;
     [ObservableProperty] private bool _isFullscreen;
     [ObservableProperty] private bool _isMiniPlayer;
+    [ObservableProperty] private bool _previewOnLeft;
     [ObservableProperty] private string _searchInput = string.Empty;
     [ObservableProperty] private UserNavInfo? _currentUser;
     [ObservableProperty] private bool _isLoggedIn;
@@ -55,6 +56,9 @@ public partial class MainViewModel : ObservableObject
         && ActiveSection is not ("player" or "liveplayer")
         && !IsChromeHidden;
     public bool IsNowPlayingLive => ActiveMediaKind == "live";
+    public bool HidePlayerChrome => IsChromeHidden || ShowNowPlayingBar;
+    public bool ShowVideoSurface => ActiveSection == "player" || (ShowNowPlayingBar && ActiveMediaKind == "video");
+    public bool ShowLiveSurface => ActiveSection == "liveplayer" || (ShowNowPlayingBar && IsNowPlayingLive);
     public bool NowPlayingIsPlaying => ActiveMediaKind == "live" ? LivePlayerVm.IsPlaying : PlayerVm.IsPlaying;
     public string NowPlayingTitle => ActiveMediaKind == "live"
         ? (LivePlayerVm.Detail?.Title ?? "正在直播")
@@ -145,13 +149,21 @@ public partial class MainViewModel : ObservableObject
 
     private void RaiseNowPlayingProperties()
     {
-        OnPropertyChanged(nameof(ShowNowPlayingBar));
+        RaiseSurfaceProperties();
         OnPropertyChanged(nameof(IsNowPlayingLive));
         OnPropertyChanged(nameof(NowPlayingIsPlaying));
         OnPropertyChanged(nameof(NowPlayingTitle));
         OnPropertyChanged(nameof(NowPlayingSubtitle));
         OnPropertyChanged(nameof(NowPlayingCover));
         OnPropertyChanged(nameof(ActiveMiniTitle));
+    }
+
+    private void RaiseSurfaceProperties()
+    {
+        OnPropertyChanged(nameof(ShowNowPlayingBar));
+        OnPropertyChanged(nameof(HidePlayerChrome));
+        OnPropertyChanged(nameof(ShowVideoSurface));
+        OnPropertyChanged(nameof(ShowLiveSurface));
     }
 
     partial void OnActiveMediaKindChanged(string value) => RaiseNowPlayingProperties();
@@ -166,13 +178,13 @@ public partial class MainViewModel : ObservableObject
     partial void OnIsFullscreenChanged(bool value)
     {
         OnPropertyChanged(nameof(IsChromeHidden));
-        OnPropertyChanged(nameof(ShowNowPlayingBar));
+        RaiseSurfaceProperties();
     }
 
     partial void OnIsMiniPlayerChanged(bool value)
     {
         OnPropertyChanged(nameof(IsChromeHidden));
-        OnPropertyChanged(nameof(ShowNowPlayingBar));
+        RaiseSurfaceProperties();
     }
 
     partial void OnIsSidebarCollapsedChanged(bool value)
@@ -462,6 +474,9 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
+    public void TogglePreviewSide() => PreviewOnLeft = !PreviewOnLeft;
+
+    [RelayCommand]
     public void ReturnToActivePlayer()
     {
         if (ActiveMediaKind == "none") return;
@@ -552,6 +567,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     public async Task LogoutAsync()
     {
+        _externalAuth.CancelAllAttempts();
         _api.ClearCookies();
         _store.ClearSession();
         CurrentUser = null;
@@ -646,6 +662,7 @@ public partial class MainViewModel : ObservableObject
 
     public void ToggleFullscreen()
     {
+        if (ShowNowPlayingBar) ReturnToActivePlayer();
         if (IsMiniPlayer) ExitMiniPlayer();
         IsFullscreen = !IsFullscreen;
         FullscreenChanged?.Invoke(IsFullscreen);
@@ -661,6 +678,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     public void ToggleMiniPlayer()
     {
+        if (ShowNowPlayingBar) ReturnToActivePlayer();
         if (ActiveSection is not ("player" or "liveplayer")) return;
         if (IsFullscreen) ExitFullscreen();
         IsMiniPlayer = !IsMiniPlayer;

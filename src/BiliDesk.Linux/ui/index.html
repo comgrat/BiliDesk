@@ -134,7 +134,14 @@
         <button data-window="openData">打开配置目录</button>
       </section>
     </section>
-    <section id="player" hidden></section>
+    <section id="player" hidden>
+      <div id="floatBar">
+        <span id="floatTitle" class="ellipsis"></span>
+        <button id="floatSide" title="移到左下角">←</button>
+        <button id="floatReturn" title="回到画面"><svg><use href="#iExpand"/></svg>回到画面</button>
+        <button id="floatStop" title="关闭播放" aria-label="关闭播放"><svg><use href="#iWinClose"/></svg></button>
+      </div>
+    </section>
     <div id="dock" hidden>
       <button id="track"><img id="trackCover" alt=""><span><strong id="trackTitle"></strong><small id="trackSubtitle"></small></span></button>
       <button class="primary icon" id="playPause" title="暂停 / 继续播放"><svg><use href="#iPause"/></svg></button>

@@ -45,7 +45,6 @@
   const topBar = document.getElementById("topBar");
   const controls = document.getElementById("controls");
   const btnMini = document.getElementById("btnMini");
-  const btnExitMiniTop = document.getElementById("btnExitMiniTop");
   const btnExitFullscreenTop = document.getElementById("btnExitFullscreenTop");
   const btnReloadLive = document.getElementById("btnReloadLive");
   const btnTheater = document.getElementById("btnTheater");
@@ -1843,7 +1842,6 @@
 
   btnReloadLive.addEventListener("click", () => postToHost("reloadLive"));
   btnMini.addEventListener("click", () => postToHost("toggleMiniPlayer"));
-  btnExitMiniTop.addEventListener("click", () => postToHost("toggleMiniPlayer"));
   btnExitFullscreenTop.addEventListener("click", () => postToHost("exitFullscreen"));
   btnTheater.addEventListener("click", () => postToHost("toggleSidebar"));
   btnFullscreen.addEventListener("click", () => postToHost("toggleFullscreen"));
@@ -1854,6 +1852,17 @@
 
   // Keyboard shortcuts
   window.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.code === "KeyK") {
+      e.preventDefault();
+      postToHost("focusSearch");
+      return;
+    }
+    if (e.altKey && e.code === "ArrowLeft") {
+      e.preventDefault();
+      postToHost("goBack");
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
     switch (e.code) {
       case "Space":
@@ -1918,8 +1927,6 @@
 
   // WebView2 on Windows, same-origin parent on Linux.
   const host = window.chrome?.webview;
-  // The Linux mini window already has a draggable title and restore button.
-  if (!host && window.parent !== window) stage.classList.add("desktop-frame");
   if (host || window.parent !== window) {
     (host || window).addEventListener("message", (event) => {
       if (!host && (event.source !== window.parent || event.origin !== location.origin)) return;
@@ -1965,7 +1972,6 @@
           break;
         case "setMiniMode":
           stage.classList.toggle("mini-mode", Boolean(msg.enabled));
-          btnExitMiniTop.classList.toggle("hidden", !msg.enabled);
           wakeHud();
           break;
         case "setFullscreenMode":

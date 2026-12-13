@@ -115,12 +115,15 @@ const keyboard = new Set([
 export function createPlayer(root, ctx) {
   let session;
   let mode = { mini: false, fullscreen: false };
+  function compact() {
+    return mode.mini || (!mode.fullscreen && root.classList.contains('floating'));
+  }
   function updateMode(next) {
     if (!next) return;
     mode = next;
     ctx.fullscreen(next.fullscreen);
     ctx.mini(next.mini);
-    session?.send({ type: 'setMiniMode', enabled: next.mini });
+    session?.send({ type: 'setMiniMode', enabled: compact() });
     session?.send({ type: 'setFullscreenMode', enabled: next.fullscreen });
   }
 
@@ -160,6 +163,11 @@ export function createPlayer(root, ctx) {
   });
 
   return {
+    setFloating(enabled) {
+      if (root.classList.contains('floating') === enabled) return;
+      root.classList.toggle('floating', enabled);
+      session?.send({ type: 'setMiniMode', enabled: compact() });
+    },
     play(item) {
       if (session?.matches(item)) return;
       session?.dispose();
@@ -216,7 +224,7 @@ class WatchSession {
     this.stage = el('div', 'watch-stage', this.frame, this.status);
     this.main = el('div', 'watch-main', this.stage, this.info);
     this.layout = el('div', 'watch-layout', this.main, this.side);
-    root.replaceChildren(this.layout);
+    root.append(this.layout);
     this.playerReady = new Promise(resolve => {
       this.ready = () => {
         clearTimeout(this.frameDeadline);

@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Shell;
 using System.Windows.Threading;
@@ -27,12 +29,33 @@ public partial class MainWindow : Window
         vm.LoginDialogRequested += OnLoginDialogRequested;
         vm.FullscreenChanged += OnFullscreenChanged;
         vm.MiniPlayerChanged += OnMiniPlayerChanged;
+        vm.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(MainViewModel.ShowNowPlayingBar)) UpdatePlayerLayout();
+        };
 
         SourceInitialized += (_, _) =>
             WindowBackdropHelper.ApplyWindowChromeEffects(this, vm.ThemeService.IsEffectiveDark, enableMica: false);
         StateChanged += OnWindowStateChanged;
         Loaded += async (_, _) => await _vm.InitializeAsync();
         Closed += (_, _) => _vm.LivePlayerVm.Dispose();
+    }
+
+    private bool _compact;
+
+    private void UpdatePlayerLayout()
+    {
+        bool compact = _vm.ShowNowPlayingBar || _vm.IsMiniPlayer;
+        if (compact == _compact) return;
+        _compact = compact;
+        PlayerViewControl.SetMiniMode(compact);
+        LivePlayerViewControl.SetMiniMode(compact);
+        Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+        {
+            UpdateLayout();
+            PlayerViewControl.RefreshHostBounds();
+            LivePlayerViewControl.RefreshHostBounds();
+        });
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
@@ -148,14 +171,10 @@ public partial class MainWindow : Window
             Top = area.Bottom - Height - 22;
             Topmost = true;
 
-            PlayerViewControl.SetMiniMode(true);
-            LivePlayerViewControl.SetMiniMode(true);
         }
         else
         {
             Topmost = false;
-            PlayerViewControl.SetMiniMode(false);
-            LivePlayerViewControl.SetMiniMode(false);
 
             MinWidth = 960;
             MinHeight = 620;
@@ -173,7 +192,7 @@ public partial class MainWindow : Window
 
     private async void OnLoginDialogRequested()
     {
-        var dialogVm = new LoginDialogViewModel(_vm.Api, _vm.ExternalAuth, _vm.Store);
+        var dialogVm = new LoginDialogViewModel(_vm.ExternalAuth);
         var dialog = new LoginDialog(dialogVm, _vm.ThemeService.IsEffectiveDark)
         {
             Owner = this
@@ -205,13 +224,20 @@ public partial class MainWindow : Window
         }
     }
 
+    internal void FocusSearch()
+    {
+        _vm.ExitMiniPlayer();
+        _vm.ExitFullscreen();
+        SearchBox.Focus();
+        SearchBox.SelectAll();
+    }
+
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.K && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control && !_vm.IsMiniPlayer)
+        if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
         {
             e.Handled = true;
-            SearchBox.Focus();
-            SearchBox.SelectAll();
+            FocusSearch();
         }
         else if (e.Key == Key.Escape)
         {
@@ -226,10 +252,37 @@ public partial class MainWindow : Window
                 _vm.ExitMiniPlayer();
             }
         }
-        else if (e.Key == Key.Left && (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt && _vm.CanGoBack && !_vm.IsMiniPlayer)
+        else if ((e.Key == Key.Left || e.SystemKey == Key.Left) && Keyboard.Modifiers == ModifierKeys.Alt && _vm.CanGoBack && !_vm.IsMiniPlayer)
         {
             e.Handled = true;
             _vm.GoBackCommand.Execute(null);
+        }
+        else if (Keyboard.Modifiers == ModifierKeys.None &&
+                 _vm.ActiveSection is "player" or "liveplayer" &&
+                 e.OriginalSource is not (TextBoxBase or PasswordBox or ComboBox or Slider or System.Windows.Interop.HwndHost))
+        {
+            // WPF owns keyboard focus after selecting a part. WebView2 handles
+            // keystrokes on the actual video, and text inputs keep normal editing.
+            switch (e.Key)
+            {
+                case Key.Space:
+                case Key.K:
+                    if (!e.IsRepeat) _vm.ToggleNowPlayingPause();
+                    break;
+                case Key.P:
+                    if (!e.IsRepeat) _vm.ToggleMiniPlayer();
+                    break;
+                case Key.F:
+                    if (!e.IsRepeat) _vm.ToggleFullscreen();
+                    break;
+                case Key.T:
+                    if (e.IsRepeat) break;
+                    if (_vm.IsNowPlayingLive) _vm.LivePlayerVm.ToggleChatPanel();
+                    else _vm.PlayerVm.ToggleSidePanel();
+                    break;
+                default: return;
+            }
+            e.Handled = true;
         }
     }
 

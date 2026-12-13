@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Windows;
 using System.Windows.Media.Imaging;
 using BiliDesk.Models;
@@ -12,11 +13,12 @@ namespace BiliDesk.ViewModels;
 
 public partial class LoginDialogViewModel : ObservableObject, IDisposable
 {
-    private readonly BiliApiService _api;
     private readonly ExternalAuthService _externalAuth;
-    private readonly CredentialStore _store;
-
+    private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource? _qrPollCts;
+    private long _qrAttempt;
+    private bool _waitingForExtension;
+    private bool _closed;
 
     [ObservableProperty] private BitmapImage? _qrCodeImage;
     [ObservableProperty] private string _qrStatus = "正在生成官方二维码...";
@@ -32,14 +34,9 @@ public partial class LoginDialogViewModel : ObservableObject, IDisposable
     public event Action<UserNavInfo>? LoginCompleted;
     public event Action? OfficialWebLoginRequested;
 
-    public LoginDialogViewModel(
-        BiliApiService api,
-        ExternalAuthService externalAuth,
-        CredentialStore store)
+    public LoginDialogViewModel(ExternalAuthService externalAuth)
     {
-        _api = api;
         _externalAuth = externalAuth;
-        _store = store;
         _externalAuth.AuthSucceeded += OnExternalAuthSucceeded;
     }
 
@@ -49,7 +46,12 @@ public partial class LoginDialogViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    public void OpenOfficialWebLogin() => OfficialWebLoginRequested?.Invoke();
+    public void OpenOfficialWebLogin()
+    {
+        if (_closed || IsBusy) return;
+        PauseQr();
+        OfficialWebLoginRequested?.Invoke();
+    }
 
     [RelayCommand]
     public void ToggleAdvancedOptions() => ShowAdvancedOptions = !ShowAdvancedOptions;
@@ -57,6 +59,9 @@ public partial class LoginDialogViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void StartExternalBrowserExtensionLogin()
     {
+        if (_closed || IsBusy) return;
+        PauseQr();
+        _waitingForExtension = true;
         _externalAuth.BeginExternalBrowserLogin(openLoginPageDirectly: false);
         StatusNotice = $"已唤起系统浏览器（监听 127.0.0.1:{_externalAuth.CallbackPort}），请在页面右上角点击扩展确认授权。";
     }
@@ -71,20 +76,48 @@ public partial class LoginDialogViewModel : ObservableObject, IDisposable
         }
     }
 
-    [RelayCommand]
+    private void CancelQr()
+    {
+        if (_qrPollCts is not { } active) return;
+        _qrPollCts = null;
+        _externalAuth.CancelAttempt(_qrAttempt);
+        active.Cancel();
+    }
+
+    private void PauseQr()
+    {
+        CancelQr();
+        _waitingForExtension = false;
+        _externalAuth.CancelPendingAuth();
+        QrCodeImage = null;
+        IsQrExpired = true;
+        QrStatus = "扫码登录已暂停，点击刷新重新扫码";
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
     public async Task RefreshQrCodeAsync()
     {
-        _qrPollCts?.Cancel();
-        _qrPollCts = new CancellationTokenSource();
-        var ct = _qrPollCts.Token;
+        if (_closed || IsBusy) return;
+        CancelQr();
+        _waitingForExtension = false;
+        var attempt = _qrAttempt = _externalAuth.BeginQrAttempt();
+        using var polling = new CancellationTokenSource();
+        _qrPollCts = polling;
+        var ct = polling.Token;
+        // Generation, polling and navigation verification all use this attempt's
+        // private cookie jar. A late Set-Cookie cannot mutate the active user.
+        using var scanner = new BiliApiService();
 
+        QrCodeImage = null;
         IsQrExpired = false;
+        StatusNotice = string.Empty;
         QrStatus = "正在生成官方二维码...";
 
         try
         {
-            var qr = await _api.GenerateQrCodeAsync(ct);
-            if (qr is null || string.IsNullOrEmpty(qr.Url))
+            var qr = await scanner.GenerateQrCodeAsync(ct);
+            if (ct.IsCancellationRequested) return;
+            if (qr is null || string.IsNullOrEmpty(qr.Url) || string.IsNullOrEmpty(qr.QrCodeKey))
             {
                 QrStatus = "二维码获取失败，请点击刷新";
                 IsQrExpired = true;
@@ -93,53 +126,58 @@ public partial class LoginDialogViewModel : ObservableObject, IDisposable
 
             QrCodeImage = GenerateQrBitmap(qr.Url);
             QrStatus = "打开手机哔哩哔哩 App 扫一扫";
-            _ = PollQrLoopAsync(qr.QrCodeKey, ct);
+            await PollQrLoopAsync(scanner, qr.QrCodeKey, attempt, ct);
         }
         catch (Exception ex)
         {
-            QrStatus = $"获取失败：{ex.Message}";
+            if (ct.IsCancellationRequested) return;
+            QrStatus = $"扫码登录失败：{ex.Message}";
             IsQrExpired = true;
+        }
+        finally
+        {
+            if (_qrPollCts == polling)
+            {
+                _qrPollCts = null;
+                _externalAuth.CancelAttempt(attempt);
+            }
         }
     }
 
-    private async Task PollQrLoopAsync(string qrcodeKey, CancellationToken ct)
+    private async Task PollQrLoopAsync(BiliApiService scanner, string qrcodeKey, long attempt, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
+            await Task.Delay(1800, ct);
+            QrPollResult result;
             try
             {
-                await Task.Delay(1800, ct);
-                var result = await _api.PollQrCodeAsync(qrcodeKey, ct);
-                QrStatus = result.Message;
-
-                if (result.State == QrPollState.Success)
+                result = await scanner.PollQrCodeAsync(qrcodeKey, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested && ex is HttpRequestException or TaskCanceledException)
+            {
+                QrStatus = "网络异常，正在重试…";
+                continue;
+            }
+            if (ct.IsCancellationRequested) return;
+            QrStatus = result.Message;
+            if (result.State == QrPollState.Success)
+            {
+                var nav = await scanner.GetNavAsync(ct);
+                if (ct.IsCancellationRequested) return;
+                if (nav.IsLogin && _externalAuth.TryCommitQrSession(attempt, scanner.ExportSession(result.RefreshToken)))
+                    LoginCompleted?.Invoke(nav);
+                else
                 {
-                    var nav = await _api.GetNavAsync(ct);
-                    if (nav.IsLogin)
-                    {
-                        var session = _api.ExportSession(result.RefreshToken);
-                        _store.SaveSession(session);
-                        Application.Current?.Dispatcher.Invoke(() => LoginCompleted?.Invoke(nav));
-                        return;
-                    }
                     QrStatus = "未获取到完整登录态，请重试";
                     IsQrExpired = true;
-                    return;
                 }
-
-                if (result.State == QrPollState.Expired)
-                {
-                    IsQrExpired = true;
-                    return;
-                }
-            }
-            catch (OperationCanceledException)
-            {
                 return;
             }
-            catch
+            if (result.State is QrPollState.Expired or QrPollState.Error)
             {
-                // Transient network error — keep polling
+                IsQrExpired = true;
+                return;
             }
         }
     }
@@ -147,17 +185,20 @@ public partial class LoginDialogViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task ImportManualCookieAsync()
     {
+        if (_closed || IsBusy) return;
         if (string.IsNullOrWhiteSpace(ManualCookieInput))
         {
             StatusNotice = "请先粘贴包含 SESSDATA 的 Cookie 字符串。";
             return;
         }
 
+        PauseQr();
         IsBusy = true;
         StatusNotice = "正在校验...";
         try
         {
-            var (ok, msg, nav) = await _externalAuth.ImportRawCookieHeaderAsync(ManualCookieInput);
+            var (ok, msg, nav) = await _externalAuth.ImportRawCookieHeaderAsync(ManualCookieInput, _lifetime.Token);
+            if (_closed) return;
             StatusNotice = msg;
             if (ok && nav is not null)
             {
@@ -172,12 +213,15 @@ public partial class LoginDialogViewModel : ObservableObject, IDisposable
 
     public void NotifyWebLoginSucceeded(UserNavInfo nav)
     {
-        LoginCompleted?.Invoke(nav);
+        if (!_closed) LoginCompleted?.Invoke(nav);
     }
 
     private void OnExternalAuthSucceeded(UserNavInfo nav)
     {
-        Application.Current?.Dispatcher.Invoke(() => LoginCompleted?.Invoke(nav));
+        Application.Current?.Dispatcher.Invoke(() =>
+        {
+            if (!_closed && _waitingForExtension) LoginCompleted?.Invoke(nav);
+        });
     }
 
     private static BitmapImage GenerateQrBitmap(string content)
@@ -199,8 +243,11 @@ public partial class LoginDialogViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
-        _qrPollCts?.Cancel();
-        _qrPollCts?.Dispose();
+        if (_closed) return;
+        _closed = true;
+        CancelQr();
+        _lifetime.Cancel();
+        _lifetime.Dispose();
         _externalAuth.AuthSucceeded -= OnExternalAuthSucceeded;
         _externalAuth.CancelPendingAuth();
     }

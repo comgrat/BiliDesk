@@ -15,11 +15,16 @@ void Send(object message) => Console.WriteLine(JsonSerializer.Serialize(message,
 using var api = new BiliApiService();
 // Polling a pending QR code must not overwrite an existing session's cookies.
 QrAttempt? qrAttempt = null;
-void CancelQr() => Interlocked.Exchange(ref qrAttempt, null)?.Api.Dispose();
 using var media = new LocalMediaServer { DesktopToken = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)) };
 using var desk = new DeskApi(api, media);
-var store = new CredentialStore(session => { CancelQr(); Send(new { save = session }); });
+var store = new CredentialStore(session => Send(new { save = session }));
 var auth = new ExternalAuthService(api, store, media);
+void CancelQr()
+{
+    if (Interlocked.Exchange(ref qrAttempt, null) is not { } old) return;
+    auth.CancelAttempt(old.Attempt);
+    old.Api.Dispose();
+}
 auth.AuthSucceeded += user => Send(new { login = user });
 media.Start();
 Send(new { origin = media.BaseUrl, token = media.DesktopToken });
@@ -53,11 +58,12 @@ async Task Dispatch(Request request)
                 break;
             case "Logout":
                 CancelQr();
-                auth.CancelPendingAuth();
+                auth.CancelAllAttempts();
                 api.ClearCookies();
                 result = true;
                 break;
             case "BeginExtension":
+                CancelQr();
                 auth.BeginExternalBrowserLogin();
                 result = auth.CallbackPort;
                 break;
@@ -71,6 +77,7 @@ async Task Dispatch(Request request)
                 break;
             case "ManualLogin":
             case "OfficialSession":
+                CancelQr();
                 var (ok, message, nav) = method == "ManualLogin"
                     ? await auth.ImportRawCookieHeaderAsync(args.GetProperty("cookie").GetString()!, ct)
                     : await auth.ValidateAndPersistCookiesAsync(args.Deserialize<Dictionary<string, string>>()!, null, ct);
@@ -78,7 +85,7 @@ async Task Dispatch(Request request)
                 result = nav;
                 break;
             case "GenerateQrCode":
-                var fresh = new QrAttempt();
+                var fresh = new QrAttempt(auth.BeginQrAttempt());
                 Interlocked.Exchange(ref qrAttempt, fresh)?.Api.Dispose();
                 var qr = await fresh.Api.GenerateQrCodeAsync(ct) ?? throw new InvalidOperationException("二维码获取失败");
                 fresh.Key = qr.QrCodeKey;
@@ -97,8 +104,9 @@ async Task Dispatch(Request request)
                     if (!(await pending.Api.GetNavAsync(ct)).IsLogin || pending != qrAttempt)
                         throw new InvalidOperationException("登录未完成，请重试");
                     var session = pending.Api.ExportSession(poll.RefreshToken);
-                    api.ApplySession(session);
-                    store.SaveSession(session);
+                    if (!auth.TryCommitQrSession(pending.Attempt, session))
+                        throw new InvalidOperationException("二维码已失效");
+                    if (Interlocked.CompareExchange(ref qrAttempt, null, pending) == pending) pending.Api.Dispose();
                 }
                 result = new { poll.State, poll.Message };
                 break;
@@ -123,8 +131,9 @@ async Task Dispatch(Request request)
 
 internal record Request(int Id, string Method, JsonElement Args);
 
-internal sealed class QrAttempt
+internal sealed class QrAttempt(long attempt)
 {
+    public long Attempt { get; } = attempt;
     public BiliApiService Api { get; } = new();
     public string? Key { get; set; }
 }
