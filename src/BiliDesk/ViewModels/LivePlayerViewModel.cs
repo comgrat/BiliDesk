@@ -23,6 +23,7 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     private int _currentQuality = 10000;
 
     [ObservableProperty] private LiveRoomDetail? _detail;
+    [ObservableProperty] private double _videoAspectRatio = 16.0 / 9.0;
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _isChatPanelOpen = true;
@@ -58,6 +59,16 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     public bool IsChatConnected => ChatConnectionState == "connected";
     public bool IsChatDisconnected => ChatConnectionState == "disconnected";
     public string ChatPanelToggleLabel => IsChatPanelOpen ? "收起聊天室" : "展开聊天室";
+
+    public void UpdateVideoDimensions(int width, int height)
+    {
+        if (width <= 0 || height <= 0) return;
+        var ratio = Math.Clamp((double)width / height, 0.42, 2.5);
+        if (Math.Abs(ratio - VideoAspectRatio) > 0.005)
+        {
+            VideoAspectRatio = ratio;
+        }
+    }
 
     partial void OnIsChatPanelOpenChanged(bool value) => OnPropertyChanged(nameof(ChatPanelToggleLabel));
 
@@ -100,6 +111,7 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
         StatusMessage = string.Empty;
         WatchedText = string.Empty;
         IsSharePanelOpen = false;
+        VideoAspectRatio = 16.0 / 9.0;
         ChatConnectionState = "connecting";
         IsLoading = true;
 
@@ -366,15 +378,22 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public async Task SendChatAsync()
     {
-        if (Detail is null || string.IsNullOrWhiteSpace(ChatInput) || IsSendingChat) return;
+        if (string.IsNullOrWhiteSpace(ChatInput)) return;
+        var (ok, _) = await SendChatFromPlayerAsync(ChatInput);
+        if (ok) ChatInput = string.Empty;
+    }
+
+    public async Task<(bool Ok, string Message)> SendChatFromPlayerAsync(string rawText)
+    {
+        if (Detail is null || IsSendingChat) return (false, "当前直播间尚未就绪");
+        var text = (rawText ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(text)) return (false, "弹幕内容不能为空");
         IsSendingChat = true;
         try
         {
-            var text = ChatInput.Trim();
             var (ok, msg) = await _api.SendLiveDanmakuAsync(Detail.RoomId, text);
             if (ok)
             {
-                ChatInput = string.Empty;
                 var selfName = _userProvider()?.UserName;
                 if (string.IsNullOrWhiteSpace(selfName)) selfName = "我";
 
@@ -387,15 +406,18 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
                     IsSelf = true
                 });
                 LiveDanmakuPushed?.Invoke(text, "#FFFFFF", true);
+                return (true, "弹幕已发送");
             }
             else
             {
                 _notify(msg);
+                return (false, msg);
             }
         }
         catch (Exception ex)
         {
             _notify($"发送弹幕失败：{ex.Message}");
+            return (false, $"发送失败：{ex.Message}");
         }
         finally
         {

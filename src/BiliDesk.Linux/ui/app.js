@@ -20,7 +20,9 @@ const defaults = { home: 'rcmd', live: 'discover', bangumi: 'my_anime', search: 
 
 let user = null
 let settings = { themeMode: 0, blockedAuthors: [], blockedKeywords: [], preferredQuality: 80,
-  danmakuEnabled: true, danmakuScale: 1, danmakuOpacity: .85, danmakuStroke: 'heavy' }
+  danmakuEnabled: true, danmakuScale: 1, danmakuOpacity: .85, danmakuStroke: 'heavy',
+  panelPlacementComments: 'side', panelPlacementDescription: 'bottom',
+  panelPlacementRelated: 'side', panelPlacementDanmaku: 'side', panelPlacementPlaylist: 'side' }
 let route = {}
 let currentList = null
 let nowPlaying = null
@@ -596,9 +598,12 @@ function applyAppearance() {
 }
 systemLight.onchange = applyAppearance
 
+const placementKeys = ['panelPlacementComments', 'panelPlacementDescription', 'panelPlacementRelated', 'panelPlacementDanmaku', 'panelPlacementPlaylist']
+
 function saveSettings(partial) {
   settings = { ...settings, ...partial }
   applyAppearance()
+  if (placementKeys.some(k => k in partial)) player.applyLayoutSettings?.()
   const snapshot = settings
   writing = writing.then(() => api('SaveSettings', snapshot)).catch(error => toast(errorText(error)))
   if (route.page === 'settings') renderSettings()
@@ -623,6 +628,10 @@ function output(slider) {
 
 function renderSettings() {
   for (const radio of $$('[name=theme]')) radio.checked = Number(radio.value) === settings.themeMode
+  for (const key of placementKeys) {
+    const val = settings[key] === 'bottom' ? 'bottom' : settings[key] === 'side' ? 'side' : (key === 'panelPlacementDescription' ? 'bottom' : 'side')
+    for (const radio of $$(`[name=${key}]`)) radio.checked = radio.value === val
+  }
   $('#preferredQuality').value = settings.preferredQuality
   $('#danmakuEnabled').checked = settings.danmakuEnabled
   for (const slider of $$('#preferences [type=range]')) {
@@ -640,6 +649,23 @@ function renderSettings() {
   }
 }
 for (const radio of $$('[name=theme]')) radio.onchange = () => saveSettings({ themeMode: Number(radio.value) })
+for (const key of placementKeys) {
+  for (const radio of $$(`[name=${key}]`)) radio.onchange = () => saveSettings({ [key]: radio.value })
+}
+for (const btn of $$('[data-layout-preset]')) {
+  btn.onclick = () => {
+    const yt = btn.dataset.layoutPreset === 'youtube'
+    saveSettings({
+      panelPlacementComments: yt ? 'bottom' : 'side',
+      panelPlacementDescription: 'bottom',
+      panelPlacementRelated: 'side',
+      panelPlacementDanmaku: 'side',
+      panelPlacementPlaylist: 'side'
+    })
+    player.applyLayoutSettings?.(yt ? 'related' : 'comments')
+    toast(yt ? '已切换为「底栏长评（YouTube 风）」布局' : '已切换为「侧栏刷评（推荐）」布局')
+  }
+}
 $('#preferredQuality').onchange = e => saveSettings({ preferredQuality: Number(e.target.value) })
 $('#danmakuEnabled').onchange = e => saveSettings({ danmakuEnabled: e.target.checked })
 for (const slider of $$('#preferences [type=range]')) {

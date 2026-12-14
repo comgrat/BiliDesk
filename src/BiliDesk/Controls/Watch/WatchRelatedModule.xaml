@@ -1,0 +1,54 @@
+<UserControl x:Class="BiliDesk.Controls.Watch.WatchRelatedModule"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:BiliDesk.Controls"
+             xmlns:helpers="clr-namespace:BiliDesk.Helpers">
+    <ItemsControl ItemsSource="{Binding RelatedVideos}">
+        <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+                <controls:AdaptiveGridPanel MinItemWidth="300" HorizontalGap="10" VerticalGap="6" />
+            </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+            <DataTemplate>
+                <Border CornerRadius="10"
+                        Padding="6"
+                        Cursor="Hand"
+                        MouseLeftButtonUp="RelatedCard_MouseLeftButtonUp">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="Transparent" />
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource BgSurfaceBrush}" />
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="146" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Width="138" Height="78" CornerRadius="8" ClipToBounds="True" Background="#101219" HorizontalAlignment="Left">
+                            <Grid>
+                                <Image Stretch="UniformToFill"
+                                       helpers:AsyncImageHelper.DecodeWidth="300"
+                                       helpers:AsyncImageHelper.SourceUrl="{Binding CoverUrl}" />
+                                <Border VerticalAlignment="Bottom" HorizontalAlignment="Right"
+                                        Margin="0,0,5,5" Padding="5,1" CornerRadius="4" Background="#CC000000">
+                                    <TextBlock Text="{Binding DurationText}" FontSize="10.5" FontWeight="Medium" Foreground="#FFF" />
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="4,1,0,0" VerticalAlignment="Top">
+                            <TextBlock Text="{Binding Title}" FontSize="12.8" FontWeight="SemiBold" LineHeight="18" MaxHeight="38" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding AuthorName}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,5,0,0" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="{Binding ViewCountText, StringFormat={}{0} 次播放}" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </DataTemplate>
+        </ItemsControl.ItemTemplate>
+    </ItemsControl>
+</UserControl>

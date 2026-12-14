@@ -83,6 +83,133 @@
                 </StackPanel>
             </Border>
 
+            <!-- Watch Page Customizable Module Layout -->
+            <Border Background="{DynamicResource BgSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Padding="20"
+                    Margin="0,0,0,16">
+                <StackPanel>
+                    <TextBlock Text="观看页模块布局（底栏 / 侧栏自定义）" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,6" />
+                    <TextBlock Text="自由决定评论、简介、相关推荐、弹幕列表和分P/合集分别显示在视频下方（竖屏视频时自动转为左侧栏）还是右侧栏，更改实时生效。"
+                               FontSize="12.5"
+                               LineHeight="19"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,14" />
+
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                        <Button Content="预设：侧栏刷评（推荐）"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                Padding="12,6"
+                                Margin="0,0,10,0"
+                                Command="{Binding ApplyWatchLayoutPresetCommand}"
+                                CommandParameter="sidebar" />
+                        <Button Content="预设：底栏长评（YouTube 风）"
+                                Style="{StaticResource SubtleButtonStyle}"
+                                Padding="12,6"
+                                Command="{Binding ApplyWatchLayoutPresetCommand}"
+                                CommandParameter="youtube" />
+                    </StackPanel>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="160" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="评论区" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <RadioButton Content="下方 / 竖屏左栏"
+                                         GroupName="PlaceComments"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding PanelPlacementComments, Converter={StaticResource EqToBool}, ConverterParameter=bottom}"
+                                         Margin="0,0,8,0" />
+                            <RadioButton Content="右侧栏"
+                                         GroupName="PlaceComments"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding PanelPlacementComments, Converter={StaticResource EqToBool}, ConverterParameter=side}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="160" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="视频简介" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <RadioButton Content="下方 / 竖屏左栏"
+                                         GroupName="PlaceDesc"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding PanelPlacementDescription, Converter={StaticResource EqToBool}, ConverterParameter=bottom}"
+                                         Margin="0,0,8,0" />
+                            <RadioButton Content="右侧栏"
+                                         GroupName="PlaceDesc"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding PanelPlacementDescription, Converter={StaticResource EqToBool}, ConverterParameter=side}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="160" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="相关推荐" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <RadioButton Content="下方 / 竖屏左栏"
+                                         GroupName="PlaceRelated"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding PanelPlacementRelated, Converter={StaticResource EqToBool}, ConverterParameter=bottom}"
+                                         Margin="0,0,8,0" />
+                            <RadioButton Content="右侧栏"
+                                         GroupName="PlaceRelated"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding PanelPlacementRelated, Converter={StaticResource EqToBool}, ConverterParameter=side}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="160" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="弹幕列表" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <RadioButton Content="下方 / 竖屏左栏"
+                                         GroupName="PlaceDanmaku"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding PanelPlacementDanmaku, Converter={StaticResource EqToBool}, ConverterParameter=bottom}"
+                                         Margin="0,0,8,0" />
+                            <RadioButton Content="右侧栏"
+                                         GroupName="PlaceDanmaku"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding PanelPlacementDanmaku, Converter={StaticResource EqToBool}, ConverterParameter=side}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="160" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="分P / 合集选集" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <RadioButton Content="下方 / 竖屏左栏"
+                                         GroupName="PlacePlaylist"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding PanelPlacementPlaylist, Converter={StaticResource EqToBool}, ConverterParameter=bottom}"
+                                         Margin="0,0,8,0" />
+                            <RadioButton Content="右侧栏"
+                                         GroupName="PlacePlaylist"
+                                         Style="{StaticResource SegmentedTabStyle}"
+                                         IsChecked="{Binding PanelPlacementPlaylist, Converter={StaticResource EqToBool}, ConverterParameter=side}" />
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- Local Blocklists -->
             <Border Background="{DynamicResource BgSurfaceBrush}"
                     BorderBrush="{DynamicResource BorderSubtleBrush}"

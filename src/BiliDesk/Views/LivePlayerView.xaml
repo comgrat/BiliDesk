@@ -9,10 +9,10 @@
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
             <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontSize" Value="12" />
             <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="Padding" Value="13,7" />
-            <Setter Property="Margin" Value="0,0,8,6" />
+            <Setter Property="Padding" Value="12,5.5" />
+            <Setter Property="Margin" Value="0,0,7,5" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Template">
                 <Setter.Value>
@@ -21,7 +21,7 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="18"
+                                CornerRadius="16"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
@@ -40,589 +40,642 @@
     </UserControl.Resources>
 
     <Grid Background="{DynamicResource BgWindowBrush}">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" />
-            <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
+        <controls:WatchAdaptivePanel x:Name="LiveAdaptiveLayout"
+                                     VideoAspectRatio="{Binding VideoAspectRatio}"
+                                     IsChromeHidden="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}}"
+                                     IsSideVisible="{Binding IsChatPanelOpen}"
+                                     BottomMinHeight="172"
+                                     SideMinWidth="348">
 
-        <!-- Left Primary Live Watch Column (YouTube Live Layout + Bilibili Live) -->
-        <Grid Grid.Column="0">
-            <Grid.RowDefinitions>
-                <RowDefinition>
-                    <RowDefinition.Style>
-                        <Style TargetType="RowDefinition">
-                            <Setter Property="Height" Value="Auto" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                                    <Setter Property="Height" Value="*" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </RowDefinition.Style>
-                </RowDefinition>
-                <RowDefinition>
-                    <RowDefinition.Style>
-                        <Style TargetType="RowDefinition">
-                            <Setter Property="Height" Value="*" />
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                                    <Setter Property="Height" Value="0" />
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </RowDefinition.Style>
-                </RowDefinition>
-            </Grid.RowDefinitions>
-
-            <!-- Row 0: Top-Pinned 16:9 Live Video Stage (Zero clutter above video!) -->
-            <Border Grid.Row="0">
+            <!-- REGION 1: Zero-Letterbox Real-Aspect Live Stage -->
+            <Border controls:WatchAdaptivePanel.Region="Stage"
+                    Background="#050608"
+                    ClipToBounds="True">
                 <Border.Style>
                     <Style TargetType="Border">
-                        <Setter Property="Padding" Value="20,14,18,0" />
+                        <Setter Property="CornerRadius" Value="12" />
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="CornerRadius" Value="0" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
-                <Border Background="#050608" ClipToBounds="True">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="CornerRadius" Value="12" />
+                <Grid>
+                    <controls:PlayerHostControl x:Name="LivePlayerHost" />
+
+                    <Border VerticalAlignment="Top"
+                            HorizontalAlignment="Center"
+                            Margin="0,16,0,0"
+                            Padding="16,9"
+                            CornerRadius="10"
+                            Background="#D8181B24"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            Visibility="{Binding StatusMessage, Converter={StaticResource StringToVis}}">
+                        <TextBlock Text="{Binding StatusMessage}"
+                                   Foreground="{DynamicResource AccentBrush}"
+                                   FontSize="13" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- REGION 2: Compact 2-Row Live Info Header + Room Info Card (Left Column for portrait streams) -->
+            <Border controls:WatchAdaptivePanel.Region="Bottom"
+                    Background="{DynamicResource BgWindowBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    Visibility="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InvertBoolToVis}}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="BorderThickness" Value="0" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsPortraitLayout, ElementName=LiveAdaptiveLayout}" Value="True">
+                                <Setter Property="BorderThickness" Value="0,0,1,0" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+
+                <ScrollViewer x:Name="LiveBelowScrollViewer"
+                              VerticalScrollBarVisibility="Auto">
+                    <ScrollViewer.Style>
+                        <Style TargetType="ScrollViewer">
+                            <Setter Property="Padding" Value="16,10,14,20" />
                             <Style.Triggers>
-                                <DataTrigger Binding="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                                    <Setter Property="CornerRadius" Value="0" />
+                                <DataTrigger Binding="{Binding IsPortraitLayout, ElementName=LiveAdaptiveLayout}" Value="True">
+                                    <Setter Property="Padding" Value="14,14,14,20" />
                                 </DataTrigger>
                             </Style.Triggers>
                         </Style>
-                    </Border.Style>
-                    <controls:AspectRatioDecorator AspectRatio="1.7778"
-                                                   StretchToFill="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}}">
-                        <controls:AspectRatioDecorator.Style>
-                            <Style TargetType="controls:AspectRatioDecorator">
-                                <Setter Property="MaxHeight" Value="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource MultiplyDouble}, ConverterParameter=0.64}" />
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
-                                        <Setter Property="MaxHeight" Value="Infinity" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </controls:AspectRatioDecorator.Style>
+                    </ScrollViewer.Style>
+
+                    <StackPanel>
+                        <!-- Row 1: LIVE Badge + Title (left) | Anchor Avatar + Name + Follow (right) -->
                         <Grid>
-                            <controls:PlayerHostControl x:Name="LivePlayerHost" />
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
 
-                            <Border VerticalAlignment="Top"
-                                    HorizontalAlignment="Center"
-                                    Margin="0,16,0,0"
-                                    Padding="16,9"
-                                    CornerRadius="10"
-                                    Background="#D8181B24"
-                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                    BorderThickness="1"
-                                    Visibility="{Binding StatusMessage, Converter={StaticResource StringToVis}}">
-                                <TextBlock Text="{Binding StatusMessage}"
-                                           Foreground="{DynamicResource AccentBrush}"
-                                           FontSize="13" />
-                            </Border>
-                        </Grid>
-                    </controls:AspectRatioDecorator>
-                </Border>
-            </Border>
+                            <DockPanel Grid.Row="0" VerticalAlignment="Center">
+                                <DockPanel.Style>
+                                    <Style TargetType="DockPanel">
+                                        <Setter Property="Grid.Column" Value="0" />
+                                        <Setter Property="Grid.ColumnSpan" Value="1" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPortraitLayout, ElementName=LiveAdaptiveLayout}" Value="True">
+                                                <Setter Property="Grid.ColumnSpan" Value="2" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DockPanel.Style>
 
-            <!-- Row 1: Scrollable Live Title + Anchor Bar + Action Pills + Room Info Card -->
-            <ScrollViewer x:Name="LiveBelowScrollViewer"
-                          Grid.Row="1"
-                          VerticalScrollBarVisibility="Auto"
-                          Padding="20,14,18,24"
-                          Visibility="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InvertBoolToVis}}">
-                <StackPanel>
-                    <!-- 1. Big Live Room Title with LIVE Badge -->
-                    <DockPanel>
-                        <Border DockPanel.Dock="Left"
-                                Background="{DynamicResource AccentSoftBrush}"
-                                BorderBrush="{DynamicResource AccentBrush}"
-                                BorderThickness="1"
-                                CornerRadius="6"
-                                Padding="8,2"
-                                Margin="0,3,10,0"
-                                VerticalAlignment="Top"
-                                Visibility="{Binding Detail.StatusText, Converter={StaticResource StringToVis}}">
+                                <Border DockPanel.Dock="Left"
+                                        Background="{DynamicResource AccentSoftBrush}"
+                                        BorderBrush="{DynamicResource AccentBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="7,2"
+                                        Margin="0,2,8,0"
+                                        VerticalAlignment="Top"
+                                        Visibility="{Binding Detail.StatusText, Converter={StaticResource StringToVis}}">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}" Margin="0,0,5,0" />
+                                        <TextBlock Text="{Binding Detail.StatusText}"
+                                                   FontSize="11"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentBrush}" />
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{Binding Detail.Title}"
+                                           FontSize="17"
+                                           FontWeight="Bold"
+                                           LineHeight="23"
+                                           TextWrapping="Wrap"
+                                           ToolTip="{Binding Detail.Title}" />
+                            </DockPanel>
+
+                            <!-- Anchor Chip + Follow -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}" Margin="0,0,5,0" />
-                                <TextBlock Text="{Binding Detail.StatusText}"
-                                           FontSize="11.5"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource AccentBrush}" />
-                            </StackPanel>
-                        </Border>
-                        <TextBlock Text="{Binding Detail.Title}"
-                                   FontSize="19"
-                                   FontWeight="Bold"
-                                   LineHeight="26"
-                                   TextWrapping="Wrap"
-                                   ToolTip="{Binding Detail.Title}" />
-                    </DockPanel>
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Grid.Row" Value="0" />
+                                        <Setter Property="Grid.Column" Value="1" />
+                                        <Setter Property="Margin" Value="14,0,0,0" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPortraitLayout, ElementName=LiveAdaptiveLayout}" Value="True">
+                                                <Setter Property="Grid.Row" Value="1" />
+                                                <Setter Property="Grid.Column" Value="0" />
+                                                <Setter Property="Grid.ColumnSpan" Value="2" />
+                                                <Setter Property="Margin" Value="0,10,0,0" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
 
-                    <!-- 2. YouTube Anchor Channel Row -->
-                    <Grid Margin="0,12,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-
-                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Background="Transparent"
-                                    BorderThickness="0"
-                                    Padding="0"
-                                    Cursor="Hand"
-                                    ToolTip="点击进入主播个人空间"
-                                    Click="AnchorChip_Click">
-                                <Button.Template>
-                                    <ControlTemplate TargetType="Button">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border Width="40" Height="40" CornerRadius="20" ClipToBounds="True" Margin="0,0,11,0" Background="{DynamicResource BgSurfaceHoverBrush}">
-                                                <Image Stretch="UniformToFill"
-                                                       helpers:AsyncImageHelper.DecodeWidth="96"
-                                                       helpers:AsyncImageHelper.SourceUrl="{Binding Detail.AnchorFace}" />
-                                            </Border>
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock x:Name="AnchorTxt"
-                                                           Text="{Binding Detail.AnchorName}"
-                                                           FontSize="14.5"
-                                                           FontWeight="SemiBold" />
-                                                <TextBlock Text="{Binding Detail.AreaBadge}"
-                                                           FontSize="11.5"
-                                                           Foreground="{DynamicResource TextMutedBrush}"
-                                                           Margin="0,2,0,0" />
+                                <Button Background="Transparent"
+                                        BorderThickness="0"
+                                        Padding="0"
+                                        Cursor="Hand"
+                                        ToolTip="点击进入主播个人空间"
+                                        Click="AnchorChip_Click">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border Width="32" Height="32" CornerRadius="16" ClipToBounds="True" Margin="0,0,8,0" Background="{DynamicResource BgSurfaceHoverBrush}">
+                                                    <Image Stretch="UniformToFill"
+                                                           helpers:AsyncImageHelper.DecodeWidth="80"
+                                                           helpers:AsyncImageHelper.SourceUrl="{Binding Detail.AnchorFace}" />
+                                                </Border>
+                                                <StackPanel VerticalAlignment="Center" MaxWidth="150">
+                                                    <TextBlock x:Name="AnchorTxt"
+                                                               Text="{Binding Detail.AnchorName}"
+                                                               FontSize="13.2"
+                                                               FontWeight="SemiBold"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Detail.AreaBadge}"
+                                                               FontSize="10.8"
+                                                               Foreground="{DynamicResource TextMutedBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
                                             </StackPanel>
-                                        </StackPanel>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="AnchorTxt" Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Button.Template>
-                            </Button>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="AnchorTxt" Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
 
-                            <Button Margin="16,0,0,0"
-                                    VerticalAlignment="Center"
-                                    Command="{Binding ToggleFollowAnchorCommand}">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource YtLivePillStyle}">
-                                        <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                                        <Setter Property="Foreground" Value="#FFFFFF" />
-                                        <Setter Property="FontWeight" Value="SemiBold" />
-                                        <Setter Property="Padding" Value="16,7" />
-                                        <Setter Property="Margin" Value="0" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsFollowingAnchor}" Value="True">
-                                                <Setter Property="Background" Value="{DynamicResource BgSurfaceHoverBrush}" />
-                                                <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
-                                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-                                                <Setter Property="FontWeight" Value="Medium" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                                <Grid>
-                                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsFollowingAnchor, Converter={StaticResource BoolToVis}}">
-                                        <Path Data="{StaticResource GeoCheck}" Fill="{DynamicResource TextSecondaryBrush}" Width="11" Height="11" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center" />
-                                        <TextBlock Text="已关注" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsFollowingAnchor, Converter={StaticResource InvertBoolToVis}}">
-                                        <Path Data="{StaticResource GeoPlus}" Fill="#FFFFFF" Width="11" Height="11" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center" />
-                                        <TextBlock Text="关注主播" Foreground="#FFFFFF" FontWeight="SemiBold" />
-                                    </StackPanel>
-                                </Grid>
-                            </Button>
-                        </StackPanel>
-
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
-                            <Button Style="{StaticResource YtLivePillStyle}"
-                                    Margin="0,0,6,0"
-                                    Padding="12,6"
-                                    FontSize="12"
-                                    ToolTip="置顶迷你小窗 (P)"
-                                    Command="{Binding DataContext.ToggleMiniPlayerCommand, RelativeSource={RelativeSource AncestorType=Window}}">
-                                <StackPanel Orientation="Horizontal">
-                                    <Path Data="{StaticResource GeoMiniPlayer}" Fill="{DynamicResource TextSecondaryBrush}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center" />
-                                    <TextBlock Text="小窗" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                            <Button x:Name="ChatPanelToggleButton"
-                                    ToolTip="折叠 / 展开聊天室 (T)"
-                                    Command="{Binding ToggleChatPanelCommand}">
-                                <Button.Style>
-                                    <Style TargetType="Button" BasedOn="{StaticResource YtLivePillStyle}">
-                                        <Setter Property="Margin" Value="0" />
-                                        <Setter Property="Padding" Value="12,6" />
-                                        <Setter Property="FontSize" Value="12" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsChatPanelOpen}" Value="True">
-                                                <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-                                                <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                                                <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                                                <Setter Property="FontWeight" Value="SemiBold" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Button.Style>
-                                <StackPanel Orientation="Horizontal">
-                                    <Path Data="{StaticResource GeoSidebar}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center">
-                                        <Path.Style>
-                                            <Style TargetType="Path">
-                                                <Setter Property="Fill" Value="{DynamicResource TextSecondaryBrush}" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsChatPanelOpen}" Value="True">
-                                                        <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Path.Style>
-                                    </Path>
-                                    <TextBlock Text="{Binding ChatPanelToggleLabel}"
-                                               Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                               VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                        </StackPanel>
-                    </Grid>
-
-                    <!-- 3. Live Action Pills Row -->
-                    <WrapPanel Margin="0,12,0,0">
-                        <Button Style="{StaticResource YtLivePillStyle}"
-                                ToolTip="重新拉取直播流"
-                                Command="{Binding ReloadStreamCommand}">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource GeoRefresh}" Fill="{DynamicResource TextSecondaryBrush}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center" />
-                                <TextBlock Text="刷新直播流" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-
-                        <Button x:Name="LiveShareButton"
-                                ToolTip="分享直播间"
-                                Command="{Binding ToggleSharePanelCommand}">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource YtLivePillStyle}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding IsSharePanelOpen}" Value="True">
-                                            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                <Button Margin="10,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Command="{Binding ToggleFollowAnchorCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource YtLivePillStyle}">
+                                            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
                                             <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                            <Setter Property="Foreground" Value="#FFFFFF" />
                                             <Setter Property="FontWeight" Value="SemiBold" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource GeoShare}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center">
-                                    <Path.Style>
-                                        <Style TargetType="Path">
-                                            <Setter Property="Fill" Value="{DynamicResource TextSecondaryBrush}" />
+                                            <Setter Property="Padding" Value="13,5.5" />
+                                            <Setter Property="Margin" Value="0" />
                                             <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsSharePanelOpen}" Value="True">
-                                                    <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+                                                <DataTrigger Binding="{Binding IsFollowingAnchor}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource BgSurfaceHoverBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                                    <Setter Property="FontWeight" Value="Medium" />
                                                 </DataTrigger>
                                             </Style.Triggers>
                                         </Style>
-                                    </Path.Style>
-                                </Path>
-                                <TextBlock Text="分享"
-                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                                           VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-
-                        <Button Style="{StaticResource YtLivePillStyle}"
-                                Command="{Binding OpenInBrowserCommand}">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource GeoExternal}" Fill="{DynamicResource TextSecondaryBrush}" Width="12.5" Height="12.5" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center" />
-                                <TextBlock Text="浏览器打开" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-                    </WrapPanel>
-
-                    <!-- Inline Live Share Drawer -->
-                    <Border Margin="0,6,0,4"
-                            Padding="14,11"
-                            CornerRadius="12"
-                            Background="{DynamicResource BgSurfaceElevatedBrush}"
-                            BorderBrush="{DynamicResource AccentBrush}"
-                            BorderThickness="1"
-                            Visibility="{Binding IsSharePanelOpen, Converter={StaticResource BoolToVis}}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,9">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Path Data="{StaticResource GeoShare}" Fill="{DynamicResource AccentBrush}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center" />
-                                    <TextBlock Text="分享直播间" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <Button HorizontalAlignment="Right"
-                                        Style="{StaticResource IconButtonStyle}"
-                                        Width="24" Height="24"
-                                        ToolTip="关闭分享面板"
-                                        Command="{Binding CloseSharePanelCommand}">
-                                    <Path Data="{StaticResource GeoWinClose}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.3" Width="9" Height="9" Stretch="Uniform" />
+                                    </Button.Style>
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" Visibility="{Binding IsFollowingAnchor, Converter={StaticResource BoolToVis}}">
+                                            <Path Data="{StaticResource GeoCheck}" Fill="{DynamicResource TextSecondaryBrush}" Width="10.5" Height="10.5" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="已关注" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Visibility="{Binding IsFollowingAnchor, Converter={StaticResource InvertBoolToVis}}">
+                                            <Path Data="{StaticResource GeoPlus}" Fill="#FFFFFF" Width="10.5" Height="10.5" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="关注主播" Foreground="#FFFFFF" FontWeight="SemiBold" />
+                                        </StackPanel>
+                                    </Grid>
                                 </Button>
-                            </Grid>
-                            <WrapPanel>
-                                <Button Style="{StaticResource PrimaryButtonStyle}" Padding="12,6" FontSize="12" Margin="0,0,8,4" Command="{Binding CopyRoomLinkCommand}">
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Row 2: Live Actions (Left) | Mini & Chat Toggle (Right) -->
+                        <Grid Margin="0,9,0,0">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <WrapPanel Grid.Row="0" VerticalAlignment="Center">
+                                <WrapPanel.Style>
+                                    <Style TargetType="WrapPanel">
+                                        <Setter Property="Grid.Column" Value="0" />
+                                        <Setter Property="Grid.ColumnSpan" Value="1" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPortraitLayout, ElementName=LiveAdaptiveLayout}" Value="True">
+                                                <Setter Property="Grid.ColumnSpan" Value="2" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </WrapPanel.Style>
+
+                                <Button Style="{StaticResource YtLivePillStyle}"
+                                        ToolTip="重新拉取直播流"
+                                        Command="{Binding ReloadStreamCommand}">
                                     <StackPanel Orientation="Horizontal">
-                                        <Path Data="{StaticResource GeoCopy}" Fill="#FFFFFF" Width="12" Height="12" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center" />
-                                        <TextBlock Text="复制直播间链接" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                                        <Path Data="{StaticResource GeoRefresh}" Fill="{DynamicResource TextSecondaryBrush}" Width="12.5" Height="12.5" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="刷新直播流" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
-                                <Button Style="{StaticResource SubtleButtonStyle}" Padding="11,6" FontSize="12" Margin="0,0,8,4" Command="{Binding CopyShareSummaryCommand}">
-                                    <TextBlock Text="复制标题 + 链接" VerticalAlignment="Center" />
+
+                                <Button x:Name="LiveShareButton"
+                                        ToolTip="分享直播间"
+                                        Command="{Binding ToggleSharePanelCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource YtLivePillStyle}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsSharePanelOpen}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource GeoShare}" Width="12.5" Height="12.5" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center">
+                                            <Path.Style>
+                                                <Style TargetType="Path">
+                                                    <Setter Property="Fill" Value="{DynamicResource TextSecondaryBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSharePanelOpen}" Value="True">
+                                                            <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Path.Style>
+                                        </Path>
+                                        <TextBlock Text="分享"
+                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
                                 </Button>
-                                <Button Style="{StaticResource SubtleButtonStyle}" Padding="11,6" FontSize="12" Margin="0,0,8,4" Command="{Binding CopyRoomIdCommand}">
-                                    <TextBlock Text="复制房间号" VerticalAlignment="Center" />
-                                </Button>
-                                <Button Style="{StaticResource SubtleButtonStyle}" Padding="11,6" FontSize="12" Margin="0,0,0,4" Command="{Binding OpenInBrowserCommand}">
+
+                                <Button Style="{StaticResource YtLivePillStyle}"
+                                        Command="{Binding OpenInBrowserCommand}">
                                     <StackPanel Orientation="Horizontal">
                                         <Path Data="{StaticResource GeoExternal}" Fill="{DynamicResource TextSecondaryBrush}" Width="12" Height="12" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center" />
                                         <TextBlock Text="浏览器打开" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </Button>
                             </WrapPanel>
-                        </StackPanel>
-                    </Border>
 
-                    <!-- 4. YouTube-Style Live Room Info Card -->
-                    <Border Margin="0,8,0,0"
-                            Padding="14,12"
-                            CornerRadius="12"
-                            Background="{DynamicResource BgSurfaceBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}"
-                            BorderThickness="1">
-                        <StackPanel>
-                            <TextBlock Text="{Binding MetaSummary}"
-                                       FontSize="12.5"
-                                       FontWeight="SemiBold"
-                                       TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding Detail.Description}"
-                                       FontSize="12.5"
-                                       LineHeight="20"
-                                       Margin="0,6,0,0"
-                                       Foreground="{DynamicResource TextSecondaryBrush}"
-                                       TextWrapping="Wrap"
-                                       Visibility="{Binding Detail.Description, Converter={StaticResource StringToVis}}" />
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </ScrollViewer>
-        </Grid>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Setter Property="Grid.Row" Value="0" />
+                                        <Setter Property="Grid.Column" Value="1" />
+                                        <Setter Property="Margin" Value="8,0,0,0" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsPortraitLayout, ElementName=LiveAdaptiveLayout}" Value="True">
+                                                <Setter Property="Grid.Row" Value="1" />
+                                                <Setter Property="Grid.Column" Value="0" />
+                                                <Setter Property="Grid.ColumnSpan" Value="2" />
+                                                <Setter Property="Margin" Value="0,4,0,0" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
 
-        <!-- Right Full-Height YouTube Live Chat Card -->
-        <Grid Grid.Column="1"
-              Visibility="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}, Converter={StaticResource InvertBoolToVis}}">
-            <Border Width="372"
-                    Margin="0,14,16,14"
-                    CornerRadius="12"
-                    Background="{DynamicResource BgSidebarBrush}"
-                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                    BorderThickness="1"
-                    ClipToBounds="True"
-                    Visibility="{Binding IsChatPanelOpen, Converter={StaticResource BoolToVis}}">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <!-- Chat Header with Live Connection Status & Manual Reconnect -->
-                    <Border Grid.Row="0"
-                            Padding="14,11"
-                            Background="{DynamicResource BgSurfaceBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}"
-                            BorderThickness="0,0,0,1">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Ellipse Width="8" Height="8" Margin="0,0,7,0" VerticalAlignment="Center">
-                                        <Ellipse.Style>
-                                            <Style TargetType="Ellipse">
-                                                <Setter Property="Fill" Value="{DynamicResource GoldAccentBrush}" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding ChatConnectionState}" Value="connected">
-                                                        <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding ChatConnectionState}" Value="disconnected">
-                                                        <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Ellipse.Style>
-                                    </Ellipse>
-                                    <TextBlock Text="实时弹幕聊天室" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <TextBlock Text="{Binding ChatStatusText}"
-                                           FontSize="11"
-                                           Foreground="{DynamicResource TextMutedBrush}"
-                                           Margin="15,2,0,0" />
+                                <Button Style="{StaticResource YtLivePillStyle}"
+                                        Margin="0,0,6,5"
+                                        Padding="11,5.5"
+                                        ToolTip="置顶迷你小窗 (P)"
+                                        Command="{Binding DataContext.ToggleMiniPlayerCommand, RelativeSource={RelativeSource AncestorType=Window}}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource GeoMiniPlayer}" Fill="{DynamicResource TextSecondaryBrush}" Width="12.5" Height="12.5" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="小窗" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="ChatPanelToggleButton"
+                                        ToolTip="折叠 / 展开聊天室 (T)"
+                                        Command="{Binding ToggleChatPanelCommand}">
+                                    <Button.Style>
+                                        <Style TargetType="Button" BasedOn="{StaticResource YtLivePillStyle}">
+                                            <Setter Property="Margin" Value="0,0,0,5" />
+                                            <Setter Property="Padding" Value="11,5.5" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsChatPanelOpen}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Button.Style>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource GeoSidebar}" Width="12.5" Height="12.5" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center">
+                                            <Path.Style>
+                                                <Style TargetType="Path">
+                                                    <Setter Property="Fill" Value="{DynamicResource TextSecondaryBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsChatPanelOpen}" Value="True">
+                                                            <Setter Property="Fill" Value="{DynamicResource AccentBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Path.Style>
+                                        </Path>
+                                        <TextBlock Text="{Binding ChatPanelToggleLabel}"
+                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
-
-                            <Button Grid.Column="1"
-                                    Style="{StaticResource SubtleButtonStyle}"
-                                    Padding="9,5"
-                                    FontSize="11.5"
-                                    VerticalAlignment="Center"
-                                    ToolTip="重新连接弹幕服务器"
-                                    Command="{Binding ReconnectChatCommand}">
-                                <StackPanel Orientation="Horizontal">
-                                    <Path Data="{StaticResource GeoRefresh}" Fill="{DynamicResource TextSecondaryBrush}" Width="11" Height="11" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center" />
-                                    <TextBlock Text="重连" VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
                         </Grid>
-                    </Border>
 
-                    <!-- Chat Messages Feed -->
-                    <ScrollViewer x:Name="ChatScroll"
-                                  Grid.Row="1"
-                                  VerticalScrollBarVisibility="Auto"
-                                  Padding="12,10">
-                        <ItemsControl ItemsSource="{Binding ChatMessages}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Border Margin="0,0,0,7" Padding="9,7" CornerRadius="10">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Setter Property="Background" Value="{DynamicResource BgSurfaceBrush}" />
-                                                <Setter Property="BorderThickness" Value="0" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsSelf}" Value="True">
-                                                        <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-                                                        <Setter Property="BorderThickness" Value="1" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsSuperChat}" Value="True">
-                                                        <Setter Property="Background" Value="{DynamicResource GoldSoftBrush}" />
-                                                        <Setter Property="BorderBrush" Value="{DynamicResource GoldAccentBrush}" />
-                                                        <Setter Property="BorderThickness" Value="1" />
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsSystem}" Value="True">
-                                                        <Setter Property="Background" Value="Transparent" />
-                                                        <Setter Property="Padding" Value="6,3" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-
-                                        <Grid>
-                                            <!-- System message -->
-                                            <TextBlock Text="{Binding Content}"
-                                                       FontSize="11.2"
-                                                       Foreground="{DynamicResource TextMutedBrush}"
-                                                       HorizontalAlignment="Center"
-                                                       TextWrapping="Wrap"
-                                                       Visibility="{Binding IsSystem, Converter={StaticResource BoolToVis}}" />
-
-                                            <!-- User chat / SuperChat / Self message -->
-                                            <StackPanel Visibility="{Binding IsSystem, Converter={StaticResource InvertBoolToVis}}">
-                                                <WrapPanel Margin="0,0,0,2">
-                                                    <Border Background="{DynamicResource AccentBrush}"
-                                                            CornerRadius="4"
-                                                            Padding="5,1"
-                                                            Margin="0,0,5,0"
-                                                            Visibility="{Binding IsSelf, Converter={StaticResource BoolToVis}}">
-                                                        <TextBlock Text="我" FontSize="9.5" FontWeight="Bold" Foreground="#FFFFFF" />
-                                                    </Border>
-                                                    <Border Background="{DynamicResource AccentSoftBrush}"
-                                                            CornerRadius="4"
-                                                            Padding="5,1"
-                                                            Margin="0,0,5,0"
-                                                            Visibility="{Binding HasMedal, Converter={StaticResource BoolToVis}}">
-                                                        <TextBlock Text="{Binding MedalBadge}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
-                                                    </Border>
-                                                    <Border Background="#FBBF24"
-                                                            CornerRadius="4"
-                                                            Padding="5,1"
-                                                            Margin="0,0,5,0"
-                                                            Visibility="{Binding IsSuperChat, Converter={StaticResource BoolToVis}}">
-                                                        <TextBlock Text="{Binding SuperChatPrice, StringFormat=SC ¥{0}}" FontSize="10" FontWeight="Bold" Foreground="#14161D" />
-                                                    </Border>
-                                                    <TextBlock Text="{Binding UserName}"
-                                                               FontSize="12"
-                                                               FontWeight="SemiBold">
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock">
-                                                                <Setter Property="Foreground" Value="{DynamicResource CyanAccentBrush}" />
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding IsSelf}" Value="True">
-                                                                        <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
-                                                </WrapPanel>
-                                                <TextBlock Text="{Binding Content}"
-                                                           FontSize="12.8"
-                                                           LineHeight="18.5"
-                                                           TextWrapping="Wrap" />
-                                            </StackPanel>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                    </ScrollViewer>
-
-                    <!-- Bottom Live Danmaku Composer -->
-                    <Border Grid.Row="2"
-                            Padding="12,10"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}"
-                            BorderThickness="0,1,0,0"
-                            Background="{DynamicResource BgSurfaceBrush}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <Border Background="{DynamicResource BgInputBrush}"
-                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="18"
-                                    Padding="12,6">
-                                <Grid>
-                                    <TextBlock Text="发一条直播弹幕（回车发送）..."
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextMutedBrush}"
-                                               VerticalAlignment="Center"
-                                               IsHitTestVisible="False"
-                                               Visibility="{Binding ChatInput, Converter={StaticResource StringToVis}, ConverterParameter=Invert}" />
-                                    <TextBox x:Name="ChatInputBox"
-                                             Text="{Binding ChatInput, UpdateSourceTrigger=PropertyChanged}"
-                                             Background="Transparent"
-                                             BorderThickness="0"
-                                             Foreground="{DynamicResource TextPrimaryBrush}"
-                                             CaretBrush="{DynamicResource AccentBrush}"
-                                             FontSize="12.5"
-                                             VerticalContentAlignment="Center"
-                                             KeyDown="ChatBox_KeyDown" />
+                        <!-- Inline Live Share Drawer -->
+                        <Border Margin="0,6,0,4"
+                                Padding="13,10"
+                                CornerRadius="12"
+                                Background="{DynamicResource BgSurfaceElevatedBrush}"
+                                BorderBrush="{DynamicResource AccentBrush}"
+                                BorderThickness="1"
+                                Visibility="{Binding IsSharePanelOpen, Converter={StaticResource BoolToVis}}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path Data="{StaticResource GeoShare}" Fill="{DynamicResource AccentBrush}" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="分享直播间" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <Button HorizontalAlignment="Right"
+                                            Style="{StaticResource IconButtonStyle}"
+                                            Width="24" Height="24"
+                                            ToolTip="关闭分享面板"
+                                            Command="{Binding CloseSharePanelCommand}">
+                                        <Path Data="{StaticResource GeoWinClose}" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1.3" Width="9" Height="9" Stretch="Uniform" />
+                                    </Button>
                                 </Grid>
-                            </Border>
-                            <Button Grid.Column="1"
-                                    Content="发送"
-                                    Style="{StaticResource PrimaryButtonStyle}"
-                                    Padding="14,6"
-                                    FontSize="12"
-                                    Margin="8,0,0,0"
-                                    Command="{Binding SendChatCommand}"
-                                    IsEnabled="{Binding IsSendingChat, Converter={StaticResource InvertBool}}" />
-                        </Grid>
-                    </Border>
-                </Grid>
+                                <WrapPanel>
+                                    <Button Style="{StaticResource PrimaryButtonStyle}" Padding="12,6" FontSize="12" Margin="0,0,8,4" Command="{Binding CopyRoomLinkCommand}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="{StaticResource GeoCopy}" Fill="#FFFFFF" Width="12" Height="12" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="复制直播间链接" Foreground="#FFFFFF" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Style="{StaticResource SubtleButtonStyle}" Padding="11,6" FontSize="12" Margin="0,0,8,4" Command="{Binding CopyShareSummaryCommand}">
+                                        <TextBlock Text="复制标题 + 链接" VerticalAlignment="Center" />
+                                    </Button>
+                                    <Button Style="{StaticResource SubtleButtonStyle}" Padding="11,6" FontSize="12" Margin="0,0,8,4" Command="{Binding CopyRoomIdCommand}">
+                                        <TextBlock Text="复制房间号" VerticalAlignment="Center" />
+                                    </Button>
+                                    <Button Style="{StaticResource SubtleButtonStyle}" Padding="11,6" FontSize="12" Margin="0,0,0,4" Command="{Binding OpenInBrowserCommand}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Data="{StaticResource GeoExternal}" Fill="{DynamicResource TextSecondaryBrush}" Width="12" Height="12" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="浏览器打开" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Room Info Card -->
+                        <Border Margin="0,6,0,0"
+                                Padding="13,11"
+                                CornerRadius="12"
+                                Background="{DynamicResource BgSurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="{Binding MetaSummary}"
+                                           FontSize="12.2"
+                                           FontWeight="SemiBold"
+                                           TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding Detail.Description}"
+                                           FontSize="12.4"
+                                           LineHeight="19.5"
+                                           Margin="0,6,0,0"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           TextWrapping="Wrap"
+                                           Visibility="{Binding Detail.Description, Converter={StaticResource StringToVis}}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
             </Border>
-        </Grid>
+
+            <!-- REGION 3: Full-Height Live Chat Card -->
+            <Border controls:WatchAdaptivePanel.Region="Side"
+                    Padding="0,12,14,12">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Visibility" Value="Visible" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding DataContext.HidePlayerChrome, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsChatPanelOpen}" Value="False">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+
+                <Border CornerRadius="12"
+                        Background="{DynamicResource BgSidebarBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                        BorderThickness="1"
+                        ClipToBounds="True">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Chat Header with Live Connection Status & Manual Reconnect -->
+                        <Border Grid.Row="0"
+                                Padding="14,11"
+                                Background="{DynamicResource BgSurfaceBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="0,0,0,1">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Ellipse Width="8" Height="8" Margin="0,0,7,0" VerticalAlignment="Center">
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Fill" Value="{DynamicResource GoldAccentBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ChatConnectionState}" Value="connected">
+                                                            <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding ChatConnectionState}" Value="disconnected">
+                                                            <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <TextBlock Text="实时弹幕聊天室" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding ChatStatusText}"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               Margin="15,2,0,0" />
+                                </StackPanel>
+
+                                <Button Grid.Column="1"
+                                        Style="{StaticResource SubtleButtonStyle}"
+                                        Padding="9,5"
+                                        FontSize="11.5"
+                                        VerticalAlignment="Center"
+                                        ToolTip="重新连接弹幕服务器"
+                                        Command="{Binding ReconnectChatCommand}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Data="{StaticResource GeoRefresh}" Fill="{DynamicResource TextSecondaryBrush}" Width="11" Height="11" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center" />
+                                        <TextBlock Text="重连" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                        </Border>
+
+                        <!-- Chat Messages Feed -->
+                        <ScrollViewer x:Name="ChatScroll"
+                                      Grid.Row="1"
+                                      VerticalScrollBarVisibility="Auto"
+                                      Padding="12,10">
+                            <ItemsControl ItemsSource="{Binding ChatMessages}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Margin="0,0,0,7" Padding="9,7" CornerRadius="10">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{DynamicResource BgSurfaceBrush}" />
+                                                    <Setter Property="BorderThickness" Value="0" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSelf}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                                            <Setter Property="BorderThickness" Value="1" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsSuperChat}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource GoldSoftBrush}" />
+                                                            <Setter Property="BorderBrush" Value="{DynamicResource GoldAccentBrush}" />
+                                                            <Setter Property="BorderThickness" Value="1" />
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsSystem}" Value="True">
+                                                            <Setter Property="Background" Value="Transparent" />
+                                                            <Setter Property="Padding" Value="6,3" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+
+                                            <Grid>
+                                                <TextBlock Text="{Binding Content}"
+                                                           FontSize="11.2"
+                                                           Foreground="{DynamicResource TextMutedBrush}"
+                                                           HorizontalAlignment="Center"
+                                                           TextWrapping="Wrap"
+                                                           Visibility="{Binding IsSystem, Converter={StaticResource BoolToVis}}" />
+
+                                                <StackPanel Visibility="{Binding IsSystem, Converter={StaticResource InvertBoolToVis}}">
+                                                    <WrapPanel Margin="0,0,0,2">
+                                                        <Border Background="{DynamicResource AccentBrush}"
+                                                                CornerRadius="4"
+                                                                Padding="5,1"
+                                                                Margin="0,0,5,0"
+                                                                Visibility="{Binding IsSelf, Converter={StaticResource BoolToVis}}">
+                                                            <TextBlock Text="我" FontSize="9.5" FontWeight="Bold" Foreground="#FFFFFF" />
+                                                        </Border>
+                                                        <Border Background="{DynamicResource AccentSoftBrush}"
+                                                                CornerRadius="4"
+                                                                Padding="5,1"
+                                                                Margin="0,0,5,0"
+                                                                Visibility="{Binding HasMedal, Converter={StaticResource BoolToVis}}">
+                                                            <TextBlock Text="{Binding MedalBadge}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                                                        </Border>
+                                                        <Border Background="#FBBF24"
+                                                                CornerRadius="4"
+                                                                Padding="5,1"
+                                                                Margin="0,0,5,0"
+                                                                Visibility="{Binding IsSuperChat, Converter={StaticResource BoolToVis}}">
+                                                            <TextBlock Text="{Binding SuperChatPrice, StringFormat=SC ¥{0}}" FontSize="10" FontWeight="Bold" Foreground="#14161D" />
+                                                        </Border>
+                                                        <TextBlock Text="{Binding UserName}"
+                                                                   FontSize="12"
+                                                                   FontWeight="SemiBold">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource CyanAccentBrush}" />
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsSelf}" Value="True">
+                                                                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </WrapPanel>
+                                                    <TextBlock Text="{Binding Content}"
+                                                               FontSize="12.8"
+                                                               LineHeight="18.5"
+                                                               TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <!-- Bottom Live Danmaku Composer -->
+                        <Border Grid.Row="2"
+                                Padding="12,10"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="0,1,0,0"
+                                Background="{DynamicResource BgSurfaceBrush}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Background="{DynamicResource BgInputBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="18"
+                                        Padding="12,6">
+                                    <Grid>
+                                        <TextBlock Text="发一条直播弹幕（回车发送）..."
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource TextMutedBrush}"
+                                                   VerticalAlignment="Center"
+                                                   IsHitTestVisible="False"
+                                                   Visibility="{Binding ChatInput, Converter={StaticResource StringToVis}, ConverterParameter=Invert}" />
+                                        <TextBox x:Name="ChatInputBox"
+                                                 Text="{Binding ChatInput, UpdateSourceTrigger=PropertyChanged}"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                                 CaretBrush="{DynamicResource AccentBrush}"
+                                                 FontSize="12.5"
+                                                 VerticalContentAlignment="Center"
+                                                 KeyDown="ChatBox_KeyDown" />
+                                    </Grid>
+                                </Border>
+                                <Button Grid.Column="1"
+                                        Content="发送"
+                                        Style="{StaticResource PrimaryButtonStyle}"
+                                        Padding="14,6"
+                                        FontSize="12"
+                                        Margin="8,0,0,0"
+                                        Command="{Binding SendChatCommand}"
+                                        IsEnabled="{Binding IsSendingChat, Converter={StaticResource InvertBool}}" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+            </Border>
+        </controls:WatchAdaptivePanel>
     </Grid>
 </UserControl>

@@ -20,6 +20,18 @@ public sealed class AppSettings
     public double DefaultPlaybackRate { get; set; } = 1.0;
     public bool CompactFeedMode { get; set; } = false;
     public bool SidebarCollapsed { get; set; } = false;
+    public string PanelPlacementComments { get; set; } = "side";
+    public string PanelPlacementDescription { get; set; } = "bottom";
+    public string PanelPlacementRelated { get; set; } = "side";
+    public string PanelPlacementDanmaku { get; set; } = "side";
+    public string PanelPlacementPlaylist { get; set; } = "side";
     public List<string> BlockedKeywords { get; set; } = [];
     public List<string> BlockedAuthors { get; set; } = [];
+
+    public static string NormalizePlacement(string? value, string fallback)
+        => string.Equals(value, "bottom", StringComparison.OrdinalIgnoreCase)
+            ? "bottom"
+            : string.Equals(value, "side", StringComparison.OrdinalIgnoreCase)
+                ? "side"
+                : fallback;
 }

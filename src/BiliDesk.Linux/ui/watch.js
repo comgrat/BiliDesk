@@ -70,6 +70,10 @@ function chips(...items) {
   return items.filter(Boolean).join(' · ');
 }
 
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
 function form(placeholder, label, send) {
   const input = el('input', '');
   input.placeholder = placeholder;
@@ -133,6 +137,7 @@ export function createPlayer(root, ctx) {
     ctx.mini(next.mini);
     session?.send({ type: 'setMiniMode', enabled: compact() });
     session?.send({ type: 'setFullscreenMode', enabled: next.fullscreen });
+    session?.updateAdaptiveLayout();
   }
 
   async function switchMode(command) {
@@ -175,6 +180,7 @@ export function createPlayer(root, ctx) {
       if (root.classList.contains('floating') === enabled) return;
       root.classList.toggle('floating', enabled);
       session?.send({ type: 'setMiniMode', enabled: compact() });
+      session?.updateAdaptiveLayout();
     },
     play(item) {
       if (session?.matches(item)) return;
@@ -188,6 +194,7 @@ export function createPlayer(root, ctx) {
       if (mode.fullscreen || mode.mini) switchMode(mode.mini ? 'restore' : 'exitFullscreen');
     },
     toggleMini,
+    applyLayoutSettings(preferredSideTab = null) { session?.arrangeModules(false, preferredSideTab); },
     refreshUser() { return session?.refreshUser(); },
     togglePlay() { session?.send({ type: 'togglePlay' }); },
     key(event) {
@@ -204,11 +211,22 @@ export function createPlayer(root, ctx) {
 
 class WatchSession {
   constructor(root, ctx, item, toggleMini) {
+    this.root = root;
     this.ctx = ctx;
     this.item = item;
     this.toggleMini = toggleMini;
     this.live = item.roomId > 0;
     this.series = item.epId > 0 || item.seasonId > 0;
+    this.aspectRatio = 16 / 9;
+    this.sideOpen = true;
+    this.activeSideTab = 'comments';
+    this.activeBottomTab = '';
+    this.totalDanmakuCount = 0;
+    this.pages = [];
+    this.collectionEpisodes = [];
+    this.collectionTitle = '';
+    this.partButtons = [];
+
     this.frame = el('iframe', '');
     this.frame.title = 'BiliDesk 播放器';
     this.frame.allow = 'autoplay; fullscreen';
@@ -225,19 +243,40 @@ class WatchSession {
         }
       }, true);
     };
+
     this.status = el('div', 'watch-status', '正在加载…');
     this.status.setAttribute('role', 'status');
     this.info = el('div', 'watch-info');
-    this.commentsHost = el('div', 'watch-comments');
-    this.commentsHost.hidden = this.live;
+    this.descSlot = el('div', 'watch-desc-slot');
+    this.bottomTabsBar = el('div', 'watch-tabs watch-bottom-tabs');
+    this.bottomTabsBar.hidden = true;
+    this.bottomFeedSlot = el('div', 'watch-bottom-feed');
+    this.sideTabsBar = el('div', 'watch-tabs');
+    this.sideBody = el('div', 'watch-side-body');
     this.side = el('div', 'watch-side');
+    if (!this.live) this.side.append(this.sideTabsBar, this.sideBody);
+
+    // Modular panels (created once and mounted dynamically into Bottom or Side)
+    this.modules = {
+      playlist: el('div', 'watch-panel watch-parts'),
+      comments: el('div', 'watch-panel watch-comments'),
+      description: el('div', 'watch-panel watch-description'),
+      related: el('div', 'watch-panel watch-related'),
+      danmaku: el('div', 'watch-panel watch-danmaku')
+    };
+
     this.stage = el('div', 'watch-stage', this.frame, this.status);
-    // Keep ONLY stage + danmaku form inside .watch-main (preserves .watch-main .watch-form uniqueness)
     this.main = el('div', 'watch-main', this.stage);
-    this.below = el('div', 'watch-below', this.info, this.commentsHost);
+    this.below = el('div', 'watch-below', this.info, this.descSlot, this.bottomTabsBar, this.bottomFeedSlot);
     this.primary = el('div', 'watch-primary', this.main, this.below);
     this.layout = el('div', 'watch-layout' + (this.live ? ' is-live' : ''), this.primary, this.side);
     root.append(this.layout);
+
+    this.resizeObserver = typeof ResizeObserver !== 'undefined'
+      ? new ResizeObserver(() => this.updateAdaptiveLayout())
+      : null;
+    this.resizeObserver?.observe(this.layout);
+
     this.playerReady = new Promise(resolve => {
       this.ready = () => {
         clearTimeout(this.frameDeadline);
@@ -253,6 +292,273 @@ class WatchSession {
     this.relations = {};
     this.recentSelfChat = [];
     this.notify();
+    this.updateAdaptiveLayout();
+  }
+
+  getPlacement(key) {
+    const s = this.ctx.settings() || {};
+    const map = {
+      comments: ['panelPlacementComments', 'side'],
+      description: ['panelPlacementDescription', 'bottom'],
+      related: ['panelPlacementRelated', 'side'],
+      danmaku: ['panelPlacementDanmaku', 'side'],
+      playlist: ['panelPlacementPlaylist', 'side'],
+      parts: ['panelPlacementPlaylist', 'side']
+    };
+    const [prop, fallback] = map[key] || ['', 'side'];
+    const v = s[prop];
+    return v === 'bottom' || v === 'side' ? v : fallback;
+  }
+
+  hasPlaylist() {
+    return this.pages.length > 1 || this.collectionEpisodes.length > 1;
+  }
+
+  tabLabel(key) {
+    switch (key) {
+      case 'playlist':
+        if (this.pages.length > 1 && this.collectionEpisodes.length > 1) return '分P / 合集';
+        if (this.collectionEpisodes.length > 1) return `合集 (${this.collectionEpisodes.length})`;
+        return this.series ? `选集 (${this.pages.length})` : `分P (${this.pages.length})`;
+      case 'comments':
+        return this.detail?.replyCount > 0 ? `评论 ${count(this.detail.replyCount)}` : '评论';
+      case 'description':
+        return '简介';
+      case 'related':
+        return '相关推荐';
+      case 'danmaku':
+        return this.totalDanmakuCount > 0 ? `弹幕 (${count(this.totalDanmakuCount)})` : '弹幕列表';
+      default:
+        return key;
+    }
+  }
+
+  getBottomMinHeight() {
+    if (this.live) return 172;
+    const hasBottomFeed = (this.bottomKeys?.length || 0) > 0;
+    const descBottom = this.getPlacement('description') === 'bottom';
+    return hasBottomFeed ? 236 : (descBottom ? 176 : 112);
+  }
+
+  updateVideoDimensions(width, height) {
+    if (!(width > 0 && height > 0)) return;
+    const ratio = clamp(width / height, 0.42, 2.5);
+    if (Math.abs(ratio - this.aspectRatio) > 0.005) {
+      this.aspectRatio = ratio;
+      this.updateAdaptiveLayout();
+    }
+  }
+
+  updateAdaptiveLayout() {
+    if (this.disposed) return;
+    const compact = document.body.matches('.mini,.fullscreen') || this.root.classList.contains('floating');
+    if (compact) {
+      this.layout.classList.remove('portrait-mode');
+      this.layout.style.removeProperty('--stage-w');
+      this.layout.style.removeProperty('--stage-h');
+      this.layout.style.removeProperty('--side-w');
+      this.layout.style.removeProperty('--left-w');
+      return;
+    }
+
+    const rect = this.layout.getBoundingClientRect();
+    const w = rect.width;
+    const h = rect.height;
+    if (w <= 0 || h <= 0) return;
+
+    // Narrow mobile-like viewport falls back to stacked CSS container query
+    if (w < 820) {
+      this.layout.classList.remove('portrait-mode');
+      this.layout.style.setProperty('--stage-w', '100%');
+      this.layout.style.setProperty('--stage-h', 'auto');
+      this.layout.style.setProperty('--stage-aspect', String(this.aspectRatio));
+      return;
+    }
+
+    const ratio = clamp(this.aspectRatio || (16 / 9), 0.42, 2.5);
+    const sideOn = !this.side.hidden;
+    const sideMin = Math.min(348, w * 0.44);
+    const bottomMin = Math.min(this.getBottomMinHeight(), h * 0.48);
+
+    // Portrait 3-column mode (aspect < 0.85 and width >= 900): Left (Bottom) | Center (Portrait video) | Right (Side)
+    if (ratio < 0.85 && w >= 900) {
+      this.layout.classList.add('portrait-mode');
+      const pad = 12;
+      const maxStageH = Math.max(180, h - pad * 2);
+      const leftMin = Math.min(300, w * 0.34);
+      const rightMin = sideOn ? Math.min(348, w * 0.36) : 0;
+      const maxStageW = Math.max(180, w - leftMin - rightMin - pad * 2);
+
+      let stageH = maxStageH;
+      let stageW = stageH * ratio;
+      if (stageW > maxStageW) {
+        stageW = maxStageW;
+        stageH = stageW / ratio;
+      }
+
+      const remW = Math.max(0, w - (stageW + pad * 2));
+      let leftW, sideW;
+      if (sideOn) {
+        const extra = Math.max(0, remW - leftMin - rightMin);
+        leftW = Math.floor(leftMin + extra * 0.46);
+        sideW = Math.max(rightMin, Math.floor(w - leftW - (stageW + pad * 2)));
+      } else {
+        leftW = Math.floor(clamp(remW * 0.48, leftMin, Math.min(remW, 480)));
+        sideW = 0;
+      }
+
+      this.layout.style.setProperty('--stage-w', Math.floor(stageW) + 'px');
+      this.layout.style.setProperty('--stage-h', Math.floor(stageH) + 'px');
+      this.layout.style.setProperty('--left-w', leftW + 'px');
+      if (sideOn) this.layout.style.setProperty('--side-w', sideW + 'px');
+      return;
+    }
+
+    // Landscape / Standard adaptive zero-black-bar layout
+    this.layout.classList.remove('portrait-mode');
+    const padX = 30; // 16 left + 14 right
+    const padT = 12;
+    const availStageH = Math.max(140, h - bottomMin - padT);
+
+    if (sideOn) {
+      const availStageW = Math.max(180, w - sideMin - padX);
+      let stageW, stageH, sideW;
+      if (availStageW / availStageH > ratio) {
+        // Height hits min first -> Side expands horizontally to absorb remaining width (zero side black bars)
+        stageH = availStageH;
+        stageW = stageH * ratio;
+        sideW = Math.max(sideMin, w - (stageW + padX));
+      } else {
+        // Width hits min first -> Bottom expands vertically to absorb remaining height (zero top/bottom black bars)
+        stageW = availStageW;
+        stageH = stageW / ratio;
+        sideW = sideMin;
+      }
+      sideW = Math.floor(sideW);
+      const leftColW = Math.max(0, w - sideW);
+      stageW = Math.min(stageW, Math.max(0, leftColW - padX));
+      stageH = stageW / ratio;
+      this.layout.style.setProperty('--stage-w', Math.floor(stageW) + 'px');
+      this.layout.style.setProperty('--stage-h', Math.floor(stageH) + 'px');
+      this.layout.style.setProperty('--side-w', sideW + 'px');
+    } else {
+      const availStageW = Math.max(180, w - padX);
+      let stageW, stageH;
+      if (availStageW / availStageH > ratio) {
+        stageH = availStageH;
+        stageW = stageH * ratio;
+      } else {
+        stageW = availStageW;
+        stageH = stageW / ratio;
+      }
+      this.layout.style.setProperty('--stage-w', Math.floor(stageW) + 'px');
+      this.layout.style.setProperty('--stage-h', Math.floor(stageH) + 'px');
+    }
+  }
+
+  arrangeModules(preferPlaylist = false, preferredSideTab = null) {
+    if (this.live) {
+      this.updateAdaptiveLayout();
+      return;
+    }
+
+    const sideOrder = ['playlist', 'comments', 'related', 'danmaku', 'description'];
+    const bottomOrder = ['playlist', 'comments', 'related', 'danmaku'];
+    const showPlaylist = this.hasPlaylist();
+
+    const sideKeys = sideOrder.filter(k => (k !== 'playlist' || showPlaylist) && this.getPlacement(k) === 'side');
+    const bottomKeys = bottomOrder.filter(k => (k !== 'playlist' || showPlaylist) && this.getPlacement(k) === 'bottom');
+    const descInBottom = this.getPlacement('description') === 'bottom';
+
+    this.sideKeys = sideKeys;
+    this.bottomKeys = bottomKeys;
+
+    if (preferredSideTab && sideKeys.includes(preferredSideTab)) {
+      this.activeSideTab = preferredSideTab;
+    } else if (preferPlaylist && showPlaylist) {
+      if (sideKeys.includes('playlist')) this.activeSideTab = 'playlist';
+      else if (bottomKeys.includes('playlist')) this.activeBottomTab = 'playlist';
+    }
+
+    if (!sideKeys.includes(this.activeSideTab)) {
+      this.activeSideTab = sideKeys.includes('comments') ? 'comments' : (sideKeys[0] || '');
+    }
+    if (!bottomKeys.includes(this.activeBottomTab)) {
+      this.activeBottomTab = bottomKeys.includes('comments') ? 'comments' : (bottomKeys[0] || '');
+    }
+
+    // Mount description inline in bottom if configured for bottom
+    this.descSlot.hidden = !descInBottom;
+    if (descInBottom) {
+      this.descSlot.replaceChildren(this.modules.description);
+    } else if (this.modules.description.parentElement === this.descSlot) {
+      this.modules.description.remove();
+    }
+
+    // Bottom tabs & active bottom feed module
+    this.bottomTabsBar.hidden = bottomKeys.length <= 1;
+    this.bottomFeedSlot.hidden = bottomKeys.length === 0;
+    if (bottomKeys.length > 1) {
+      const track = el('div', 'watch-tabs-track');
+      for (const k of bottomKeys) {
+        const tabBtn = button(this.tabLabel(k), () => this.activateTab(k, 'bottom'));
+        tabBtn.dataset.tab = k === 'playlist' ? 'parts' : k;
+        tabBtn.dataset.module = k;
+        tabBtn.setAttribute('aria-pressed', String(k === this.activeBottomTab));
+        track.append(tabBtn);
+      }
+      this.bottomTabsBar.replaceChildren(track);
+    } else {
+      this.bottomTabsBar.replaceChildren();
+    }
+    if (this.activeBottomTab && this.modules[this.activeBottomTab]) {
+      this.bottomFeedSlot.replaceChildren(this.modules[this.activeBottomTab]);
+    } else {
+      this.bottomFeedSlot.replaceChildren();
+    }
+
+    // Side tabs & active side module
+    const hasSide = sideKeys.length > 0;
+    this.side.hidden = !hasSide || !this.sideOpen;
+    if (hasSide) {
+      const track = el('div', 'watch-tabs-track');
+      for (const k of sideKeys) {
+        const tabBtn = button(this.tabLabel(k), () => this.activateTab(k, 'side'));
+        tabBtn.dataset.tab = k === 'playlist' ? 'parts' : k;
+        tabBtn.dataset.module = k;
+        tabBtn.setAttribute('aria-pressed', String(k === this.activeSideTab));
+        track.append(tabBtn);
+      }
+      this.sideTabsBar.replaceChildren(track);
+      if (this.activeSideTab && this.modules[this.activeSideTab]) {
+        this.sideBody.replaceChildren(this.modules[this.activeSideTab]);
+      }
+    } else {
+      this.sideTabsBar.replaceChildren();
+      this.sideBody.replaceChildren();
+    }
+
+    this.updateSidebarButton();
+    this.updateAdaptiveLayout();
+  }
+
+  activateTab(key, region = null) {
+    const norm = key === 'parts' ? 'playlist' : key;
+    if ((region === 'side' || (!region && this.sideKeys?.includes(norm))) && this.sideKeys?.includes(norm)) {
+      this.activeSideTab = norm;
+      this.sideOpen = true;
+    } else if ((region === 'bottom' || (!region && this.bottomKeys?.includes(norm))) && this.bottomKeys?.includes(norm)) {
+      this.activeBottomTab = norm;
+    }
+    this.arrangeModules(false);
+  }
+
+  refreshTabLabels() {
+    for (const bar of [this.sideTabsBar, this.bottomTabsBar]) {
+      for (const btn of bar.querySelectorAll('button[data-module]')) {
+        btn.textContent = this.tabLabel(btn.dataset.module);
+      }
+    }
   }
 
   waitForFrame() {
@@ -288,6 +594,8 @@ class WatchSession {
   updateSidebarButton() {
     const btn = this.actions?.sidebar;
     if (!btn) return;
+    const hasSide = this.live || (this.sideKeys?.length || 0) > 0;
+    btn.hidden = !hasSide;
     const open = !this.side.hidden;
     btn.setAttribute('aria-pressed', String(open));
     btn.replaceChildren(icon('sidebar'), open
@@ -296,12 +604,19 @@ class WatchSession {
   }
 
   toggleSidebar() {
-    this.side.hidden = !this.side.hidden;
+    this.sideOpen = !this.sideOpen;
+    if (this.live) {
+      this.side.hidden = !this.sideOpen;
+    } else {
+      this.side.hidden = !this.sideOpen || !(this.sideKeys?.length > 0);
+    }
     this.layout.classList.toggle('side-collapsed', this.side.hidden);
     this.updateSidebarButton();
+    this.updateAdaptiveLayout();
   }
 
   dispose() {
+    this.resizeObserver?.disconnect();
     this.send({ type: 'stop' });
     this.disposed = true;
     this.ready();
@@ -331,6 +646,7 @@ class WatchSession {
         this.notify();
         this.renderInfo();
         this.chat();
+        this.updateAdaptiveLayout();
         if (!detail.isLive) {
           this.status.textContent = '主播「' + detail.anchorName + '」当前' + detail.statusText;
           return;
@@ -340,16 +656,31 @@ class WatchSession {
       }
       this.relations.isFollowingOwner = detail.isFollowed;
       this.pages = this.series ? detail.episodes : detail.pages?.length ? detail.pages : [detail];
+      this.collectionTitle = detail.collection?.title || '';
+      this.collectionEpisodes = (detail.collection?.sections || []).flatMap(sec => sec.episodes || []);
       const index = this.series
         ? this.pages.findIndex(p => String(p.epId) === String(epId > 0 ? epId : detail.lastWatchedEpId))
         : this.pages.findIndex(p => String(p.cid) === String(cid));
-      this.tabs();
+      this.renderPlaylistModule();
       const page = this.pages[Math.max(0, index)];
       const resume = this.series && !(epId > 0) && page.epId === detail.lastWatchedEpId &&
         detail.lastWatchedSeconds > 5 && (!page.durationSeconds || detail.lastWatchedSeconds < page.durationSeconds - 15);
       this.select(page, resume ? detail.lastWatchedSeconds : 0);
+      this.arrangeModules(this.hasPlaylist());
     } catch (error) {
       this.fail(error, () => this.load());
+    }
+  }
+
+  applyInitialDimension(page) {
+    const d = this.detail;
+    if (page?.dimensionWidth > 0 && page?.dimensionHeight > 0) {
+      this.updateVideoDimensions(page.dimensionWidth, page.dimensionHeight);
+    } else if (d?.dimensionWidth > 0 && d?.dimensionHeight > 0) {
+      this.updateVideoDimensions(d.dimensionWidth, d.dimensionHeight);
+    } else {
+      this.aspectRatio = 16 / 9;
+      this.updateAdaptiveLayout();
     }
   }
 
@@ -362,6 +693,7 @@ class WatchSession {
     this.refreshedAt = 0;
     this.aid = this.series ? page.aid : d.aid;
     this.bvid = this.series ? page.bvid : d.bvid;
+    this.applyInitialDimension(page);
     this.notify();
     this.renderInfo();
     this.partButtons.forEach((b, index) => b.classList.toggle('selected', this.pages[index] === page));
@@ -375,11 +707,30 @@ class WatchSession {
         this.relations = { isFollowingOwner: this.relations.isFollowingOwner };
         this.renderStats();
       }
-      this.commentsHost.replaceChildren(discussion(this.ctx, this.aid, this.detail?.replyCount, () => {
-        this.commentsHost.scrollIntoView({ block: 'start' });
+      this.modules.comments.replaceChildren(discussion(this.ctx, this.aid, this.detail?.replyCount, () => {
+        this.activateTab('comments');
       }));
       this.loadRelated();
       this.loadRelations();
+    }
+    this.refreshTabLabels();
+  }
+
+  playNext() {
+    if (this.page && this.pages.length > 1) {
+      const nextIdx = this.pages.indexOf(this.page) + 1;
+      if (nextIdx > 0 && nextIdx < this.pages.length) {
+        this.select(this.pages[nextIdx]);
+        return;
+      }
+    }
+    if (this.collectionEpisodes.length > 1 && this.detail) {
+      const curIdx = this.collectionEpisodes.findIndex(ep =>
+        (ep.bvid && ep.bvid === this.detail.bvid) || (ep.aid && String(ep.aid) === String(this.detail.aid)));
+      const nextEp = curIdx >= 0 ? this.collectionEpisodes[curIdx + 1] : null;
+      if (nextEp) {
+        this.ctx.play({ bvid: nextEp.bvid, cid: Number(nextEp.cid) ? nextEp.cid : undefined });
+      }
     }
   }
 
@@ -414,6 +765,22 @@ class WatchSession {
     }
   }
 
+  async handlePlayerDanmakuSend(msg) {
+    const text = (msg.text || '').trim();
+    const requestId = msg.requestId || 0;
+    if (!text) {
+      this.send({ type: 'danmakuSendResult', requestId, ok: false, message: '弹幕内容不能为空' });
+      return;
+    }
+    if (this.live) {
+      const ok = await this.sendLiveDanmakuText?.(text);
+      this.send({ type: 'danmakuSendResult', requestId, ok: Boolean(ok), message: ok ? '弹幕已发送' : '' });
+      return;
+    }
+    const ok = await this.sendDanmaku(text, Number.isFinite(msg.currentTime) ? msg.currentTime : this.position);
+    this.send({ type: 'danmakuSendResult', requestId, ok: Boolean(ok), message: ok ? '弹幕已发送' : '' });
+  }
+
   message(msg) {
     switch (msg.type) {
       case 'playState':
@@ -422,6 +789,12 @@ class WatchSession {
         break;
       case 'timeTick':
         this.position = msg.currentTime;
+        break;
+      case 'videoDimensions':
+        this.updateVideoDimensions(msg.width, msg.height);
+        break;
+      case 'sendDanmaku':
+        this.handlePlayerDanmakuSend(msg);
         break;
       case 'heartbeat':
         if (this.ctx.user()?.isLogin && this.page) {
@@ -457,43 +830,59 @@ class WatchSession {
         this.toggleSidebar();
         break;
       case 'ended':
-        if (this.page) this.select(this.pages[this.pages.indexOf(this.page) + 1]);
+        this.playNext();
         break;
     }
   }
 
-  tabs() {
-    const track = el('div', 'watch-tabs-track');
-    const bar = el('div', 'watch-tabs', track);
-    this.panels = {};
-    const labels = {
-      parts: '选集 (' + this.pages.length + ')',
-      related: '相关推荐',
-      danmaku: '弹幕列表'
-    };
-    this.side.replaceChildren(bar);
-    const activate = key => {
-      for (const tab of track.children) tab.setAttribute('aria-pressed', String(tab.dataset.tab === key));
-      for (const [name, panel] of Object.entries(this.panels)) panel.hidden = name !== key;
-    };
-    for (const [key, label] of Object.entries(labels)) {
-      const tab = button(label, () => activate(key));
-      tab.dataset.tab = key;
-      tab.hidden = key === 'parts' && this.pages.length <= 1;
-      track.append(tab);
-      const panel = el('div', 'watch-panel watch-' + key);
-      this.panels[key] = panel;
-      this.side.append(panel);
+  renderPlaylistModule() {
+    const panel = this.modules.playlist;
+    panel.replaceChildren();
+    this.partButtons = [];
+
+    if (this.pages.length > 1) {
+      const head = el('div', 'watch-section-head',
+        el('strong', '', this.series ? `选集 (${this.pages.length})` : `分P (${this.pages.length})`),
+        el('small', '', '播完自动下一集'));
+      const partList = el('div', 'watch-part-list');
+      this.partButtons = this.pages.map(page => {
+        const title = page.displayTitle || page.partTitle || this.detail.title;
+        const entry = button(el('span', 'watch-ellipsis', title), () => this.select(page), 'watch-part', title);
+        if (page.badge) entry.append(el('span', 'watch-badge', page.badge));
+        if (page.durationSeconds) entry.append(el('small', '', duration(page.durationSeconds)));
+        partList.append(entry);
+        return entry;
+      });
+      panel.append(head, partList);
     }
-    this.partButtons = this.pages.map(page => {
-      const title = page.displayTitle || page.partTitle || this.detail.title;
-      const entry = button(el('span', 'watch-ellipsis', title), () => this.select(page), 'watch-part', title);
-      if (page.badge) entry.append(el('span', 'watch-badge', page.badge));
-      if (page.durationSeconds) entry.append(el('small', '', duration(page.durationSeconds)));
-      this.panels.parts.append(entry);
-      return entry;
-    });
-    activate(this.pages.length > 1 ? 'parts' : 'related');
+
+    if (this.collectionEpisodes.length > 1) {
+      const header = el('div', 'watch-collection-card',
+        el('div', 'watch-collection-meta',
+          el('strong', 'watch-ellipsis', this.collectionTitle || '视频合集'),
+          el('small', '', '视频合集 · 点击切换合集内视频')),
+        el('span', 'watch-collection-badge', `合集 (${this.collectionEpisodes.length})`));
+      const colList = el('div', 'watch-collection-list');
+      for (let i = 0; i < this.collectionEpisodes.length; i++) {
+        const ep = this.collectionEpisodes[i];
+        const isCurrent = (ep.bvid && ep.bvid === this.detail.bvid)
+          || (ep.aid && String(ep.aid) === String(this.detail.aid));
+        const title = ep.displayTitle || ep.title || `第 ${i + 1} 集`;
+        const entry = button(
+          el('span', 'watch-part-num', String(ep.index || (i + 1)).padStart(2, '0')),
+          () => {
+            if (!isCurrent) {
+              this.ctx.play({ bvid: ep.bvid, cid: Number(ep.cid) ? ep.cid : undefined });
+            }
+          },
+          'watch-part' + (isCurrent ? ' selected' : ''),
+          title);
+        entry.append(el('span', 'watch-ellipsis', title));
+        if (ep.durationSeconds) entry.append(el('small', '', duration(ep.durationSeconds)));
+        colList.append(entry);
+      }
+      panel.append(header, colList);
+    }
   }
 
   danmakuRow(seconds, text) {
@@ -502,45 +891,65 @@ class WatchSession {
     return row;
   }
 
+  renderDanmakuHeader(hintText) {
+    const badgeText = this.totalDanmakuCount > 0 ? `已装填 ${this.totalDanmakuCount} 条弹幕` : '暂无弹幕';
+    this.dmBadge = el('span', 'watch-dm-badge', badgeText);
+    this.dmHint = el('small', '', hintText);
+    return el('div', 'watch-dm-header', this.dmBadge, this.dmHint);
+  }
+
   async loadDanmaku(page) {
-    const panel = this.panels.danmaku;
-    const hint = el('small', '', '正在加载弹幕…');
-    panel.replaceChildren(hint);
+    const panel = this.modules.danmaku;
+    this.totalDanmakuCount = 0;
+    const head = this.renderDanmakuHeader('正在加载弹幕…');
+    panel.replaceChildren(head);
+    this.refreshTabLabels();
     try {
       const rows = await api('GetDanmaku', { cid: page.cid, durationSeconds: page.durationSeconds || this.detail.durationSeconds });
       await this.playerReady;
       if (page !== this.page || this.disposed) return;
       const items = rows.map(d => ({ t: d.timeSeconds, m: d.mode, s: d.fontSize, c: d.hexColor, text: d.content }));
+      this.totalDanmakuCount = items.length;
       this.send({ type: 'danmaku', items });
-      if (this.dmBadge) this.dmBadge.textContent = items.length ? '已装填 ' + items.length + ' 条弹幕' : '实时弹幕';
-      hint.textContent = items.length ? '点击任意弹幕可跳转到对应时间点' : '暂无弹幕';
-      for (const d of items.slice(0, 400)) panel.append(this.danmakuRow(d.t, d.text));
+      this.dmBadge.textContent = items.length ? `已装填 ${items.length} 条弹幕` : '暂无弹幕';
+      this.dmHint.textContent = items.length ? '点击任意弹幕可跳转到对应时间点' : '暂无弹幕';
+      for (const d of items.slice(0, 600)) panel.append(this.danmakuRow(d.t, d.text));
+      this.refreshTabLabels();
     } catch (error) {
-      hint.replaceChildren(error.message, button('重试', () => this.loadDanmaku(page)));
+      this.dmHint.replaceChildren(error.message, button('重试', () => this.loadDanmaku(page)));
     }
   }
 
-  async sendDanmaku(message) {
-    const { aid, page, position } = this;
+  async sendDanmaku(message, progressSec = this.position) {
+    const { aid, page } = this;
     const result = await change(this.ctx, 'SendDanmaku', {
-      aid, cid: page.cid, message, progressMs: Math.round(position * 1000)
+      aid, cid: page.cid, message, progressMs: Math.round(Math.max(0, progressSec || 0) * 1000)
     });
     if (!result || page !== this.page) return false;
     this.send({ type: 'appendLocalDanmaku', text: message, color: '#FFFFFF' });
-    const hint = this.panels.danmaku.firstElementChild;
-    hint.textContent = '点击任意弹幕可跳转到对应时间点';
-    hint.after(this.danmakuRow(position, message));
+    this.totalDanmakuCount++;
+    if (this.dmBadge) this.dmBadge.textContent = `已装填 ${this.totalDanmakuCount} 条弹幕`;
+    if (this.dmHint) this.dmHint.textContent = '点击任意弹幕可跳转到对应时间点';
+    const header = this.modules.danmaku.firstElementChild;
+    const row = this.danmakuRow(progressSec || 0, message);
+    if (header) header.after(row);
+    else this.modules.danmaku.prepend(row);
+    this.refreshTabLabels();
     return true;
   }
 
   async loadRelated() {
-    const panel = this.panels.related;
+    const panel = this.modules.related;
     panel.textContent = '正在加载…';
     const bvid = this.bvid;
     try {
       const videos = bvid ? await api('GetRelatedVideos', { bvid }) : [];
       if (bvid !== this.bvid || this.disposed) return;
-      panel.textContent = videos.length ? '' : '暂无相关推荐';
+      if (!videos.length) {
+        panel.textContent = '暂无相关推荐';
+        return;
+      }
+      const grid = el('div', 'watch-related-grid');
       for (const video of videos.slice(0, 20)) {
         const img = el('img', '');
         img.alt = '';
@@ -550,8 +959,9 @@ class WatchSession {
         const entry = button(thumb, () => this.ctx.play(video), 'watch-related-entry', video.title);
         entry.append(el('span', '', el('strong', '', video.title),
           el('small', 'watch-ellipsis', chips(video.authorName, video.viewCountText + ' 播放'))));
-        panel.append(entry);
+        grid.append(entry);
       }
+      panel.replaceChildren(grid);
     } catch (error) {
       if (bvid === this.bvid) panel.replaceChildren(error.message, button('重试', () => this.loadRelated()));
     }
@@ -588,11 +998,9 @@ class WatchSession {
       }
     }
     if (this.live && detail.isLive && this.reconnectChat) {
-      // Reconnect live danmaku WebSocket with the newly authenticated UID
       this.reconnectChat();
     }
     if (!this.live) await this.loadRelations();
-    // Retry unavailable login-gated streams, leaving playing media uninterrupted.
     if (!this.disposed && this.page === page && this.status.childElementCount && (!this.live || detail.isLive)) {
       this.loadStream(this.position);
     }
@@ -744,11 +1152,17 @@ class WatchSession {
       this.series ? 'ss' + d.seasonId : d.bvid);
   }
 
+  getCanonicalUrl() {
+    const d = this.detail;
+    if (this.live) return 'https://live.bilibili.com/' + d.roomId;
+    if (this.series) return 'https://www.bilibili.com/bangumi/play/ep' + this.page.epId;
+    const base = 'https://www.bilibili.com/video/' + d.bvid;
+    return this.pages.length > 1 && this.page?.page > 1 ? `${base}?p=${this.page.page}` : base;
+  }
+
   renderInfo() {
     const { ctx, detail: d } = this;
-    const url = this.live ? 'https://live.bilibili.com/' + d.roomId
-      : this.series ? 'https://www.bilibili.com/bangumi/play/ep' + this.page.epId
-        : 'https://www.bilibili.com/video/' + d.bvid;
+    const url = this.getCanonicalUrl();
     const shortId = this.live ? String(d.roomId) : this.series ? 'ep' + this.page.epId : d.bvid;
     this.actions = {};
     const action = (id, label, run, title = '', extraCls = '') => {
@@ -783,12 +1197,15 @@ class WatchSession {
       title);
 
     const follow = action('follow', this.series ? '追番' : this.live ? '关注主播' : '关注', () => this.act('follow'));
+    // Compact Row 1: Title (left) + UP Avatar & Follow (right)
+    const headerRow1 = el('div', 'watch-header-row1',
+      titleRow,
+      el('div', 'watch-channel-left', ownerBtn, follow));
+
     const mini = action('mini', '小窗', this.toggleMini, '置顶迷你小窗 (P)');
     const sidebar = action('sidebar', this.live ? '聊天室' : '侧栏',
-      () => this.toggleSidebar(), this.live ? '折叠 / 展开聊天室 (T)' : '折叠 / 展开右侧推荐栏 (T)');
-    const channelRow = el('div', 'watch-channel',
-      el('div', 'watch-channel-left', ownerBtn, follow),
-      el('div', 'watch-channel-tools', mini, sidebar));
+      () => this.toggleSidebar(), this.live ? '折叠 / 展开聊天室 (T)' : '折叠 / 展开右侧栏 (T)');
+    const tools = el('div', 'watch-channel-tools', mini, sidebar);
 
     const copyText = async (text, toastMsg) => {
       await navigator.clipboard.writeText(text);
@@ -816,7 +1233,7 @@ class WatchSession {
     if (!this.live) {
       shareActions.append(button('复制当前进度链接', () => {
         const sec = Math.max(0, Math.floor(this.position || 0));
-        const timed = sec > 0 ? `${url}?t=${sec}` : url;
+        const timed = sec > 0 ? `${url}${url.includes('?') ? '&' : '?'}t=${sec}` : url;
         return copyText(timed, sec > 0 ? `已复制当前进度链接 (${duration(sec)})` : '已复制链接');
       }));
     }
@@ -841,21 +1258,15 @@ class WatchSession {
         action('reload', '刷新直播流', () => d.isLive ? this.loadStream() : this.load()),
         shareBtn,
         openQuick);
+      const headerRow2 = el('div', 'watch-header-row2', engage, tools);
 
       const liveDescCard = el('div', 'watch-desc-card expanded',
         el('div', 'watch-desc-head', this.summary),
         d.description ? el('p', 'watch-desc-body', d.description) : null);
-
-      this.info.replaceChildren(titleRow, channelRow, engage, shareDrawer, liveDescCard);
+      this.descSlot.hidden = false;
+      this.descSlot.replaceChildren(liveDescCard);
+      this.info.replaceChildren(headerRow1, headerRow2, shareDrawer);
     } else {
-      // Seamless attached Bilibili danmaku bar right under 16:9 video stage
-      const composer = form('发一条友善的弹幕见证当下（回车直接发送并实时上屏）…', '发送弹幕', message => this.sendDanmaku(message));
-      this.dmBadge = el('span', 'watch-dm-badge', '实时弹幕');
-      composer.node.prepend(this.dmBadge);
-      this.composer?.remove();
-      this.composer = composer.node;
-      this.main.append(this.composer);
-
       this.picker = el('div', 'watch-picker');
       this.picker.hidden = true;
 
@@ -866,8 +1277,8 @@ class WatchSession {
         action('triple', '一键三连', () => this.act('triple'), '一键点赞 + 投币 + 收藏'),
         shareBtn,
         action('later', '稍后再看', () => this.act('later'), '加入稍后再看'));
+      const headerRow2 = el('div', 'watch-header-row2', engage, tools);
 
-      // YouTube-style rounded collapsible description box
       const descCard = el('div', 'watch-desc-card');
       const descBtn = button('展开全部', () => {
         const expanded = descCard.classList.toggle('expanded');
@@ -882,8 +1293,9 @@ class WatchSession {
       descCard.append(
         el('div', 'watch-desc-head', this.summary, descBtn),
         el('p', 'watch-desc-body', descText || '暂无简介'));
+      this.modules.description.replaceChildren(descCard);
 
-      this.info.replaceChildren(titleRow, channelRow, engage, this.picker, shareDrawer, descCard);
+      this.info.replaceChildren(headerRow1, headerRow2, this.picker, shareDrawer);
     }
     this.renderStats();
     this.updateSidebarButton();
@@ -936,7 +1348,7 @@ class WatchSession {
       if (follow) log.scrollTop = log.scrollHeight;
     };
 
-    const compose = form('发一条直播弹幕（回车发送）…', '发送', async message => {
+    const sendLiveText = async message => {
       if (!await change(ctx, 'SendLiveDanmaku', { realRoomId, message }, true)) return false;
       this.recentSelfChat.push({ text: message, at: Date.now() });
       appendBubble({
@@ -946,7 +1358,10 @@ class WatchSession {
       });
       this.send({ type: 'pushLiveDanmaku', text: message, color: '#FFFFFF', isSelf: true });
       return true;
-    });
+    };
+    this.sendLiveDanmakuText = sendLiveText;
+
+    const compose = form('发一条直播弹幕（回车发送）…', '发送', sendLiveText);
     compose.node.hidden = !d.isLive;
     this.side.replaceChildren(heading, log, compose.node);
     if (!d.isLive) return;
@@ -1027,7 +1442,7 @@ function discussion(ctx, aid, replyCount = 0, onJump = null) {
     let target = root, page = 1;
     const seen = new Set();
     const banner = el('div', 'watch-reply-target');
-    const { node: composer, input } = form('发一条友善的评论…', root ? '回复' : '发布评论', post);
+    const { node: composer, input } = form('发一条友善的评论…', root ? '回复' : '发布', post);
     const list = el('div', 'watch-replies');
     const more = button('', load, 'watch-more');
     const feed = el('div', 'watch-comment-feed', list, more);
@@ -1165,7 +1580,6 @@ function discussion(ctx, aid, replyCount = 0, onJump = null) {
 
   const roots = new Map(), refresh = new WeakMap();
   const titleBtn = button('评论', () => onJump?.(), 'watch-comments-title');
-  titleBtn.dataset.tab = 'comments';
   const order = el('div', 'watch-order');
   const header = el('div', 'watch-comments-head',
     titleBtn,

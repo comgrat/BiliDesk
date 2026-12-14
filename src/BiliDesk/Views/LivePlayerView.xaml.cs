@@ -53,6 +53,8 @@ public partial class LivePlayerView : UserControl
 
         LivePlayerHost.QualityChangeRequested -= OnQualityChangeRequested;
         LivePlayerHost.PlayStateChanged -= OnPlayStateChanged;
+        LivePlayerHost.VideoDimensionsChanged -= OnVideoDimensionsChanged;
+        LivePlayerHost.SendDanmakuRequested -= OnSendDanmakuRequested;
         LivePlayerHost.FullscreenToggleRequested -= OnFullscreenToggleRequested;
         LivePlayerHost.FullscreenExitRequested -= OnFullscreenExitRequested;
         LivePlayerHost.MiniPlayerToggleRequested -= OnMiniPlayerToggleRequested;
@@ -62,6 +64,8 @@ public partial class LivePlayerView : UserControl
 
         LivePlayerHost.QualityChangeRequested += OnQualityChangeRequested;
         LivePlayerHost.PlayStateChanged += OnPlayStateChanged;
+        LivePlayerHost.VideoDimensionsChanged += OnVideoDimensionsChanged;
+        LivePlayerHost.SendDanmakuRequested += OnSendDanmakuRequested;
         LivePlayerHost.FullscreenToggleRequested += OnFullscreenToggleRequested;
         LivePlayerHost.FullscreenExitRequested += OnFullscreenExitRequested;
         LivePlayerHost.MiniPlayerToggleRequested += OnMiniPlayerToggleRequested;
@@ -85,6 +89,22 @@ public partial class LivePlayerView : UserControl
     private void OnPlayStateChanged(bool isPlaying)
     {
         if (_boundVm is not null) _boundVm.IsPlaying = isPlaying;
+    }
+
+    private void OnVideoDimensionsChanged(int width, int height)
+    {
+        _boundVm?.UpdateVideoDimensions(width, height);
+    }
+
+    private async void OnSendDanmakuRequested(string text, int requestId, double currentTime)
+    {
+        if (_boundVm is null)
+        {
+            LivePlayerHost.SendDanmakuResult(requestId, false, "直播间未就绪");
+            return;
+        }
+        var (ok, msg) = await _boundVm.SendChatFromPlayerAsync(text);
+        LivePlayerHost.SendDanmakuResult(requestId, ok, msg);
     }
 
     private void OnChatAppended()

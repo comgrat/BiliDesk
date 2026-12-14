@@ -19,6 +19,8 @@ public partial class PlayerHostControl : UserControl
     public event Action<double>? StreamExpiredRequested;
     public event Action<int>? HeartbeatReported;
     public event Action<bool>? PlayStateChanged;
+    public event Action<int, int>? VideoDimensionsChanged;
+    public event Action<string, int, double>? SendDanmakuRequested;
     public event Action? FullscreenToggleRequested;
     public event Action? FullscreenExitRequested;
     public event Action? MiniPlayerToggleRequested;
@@ -146,6 +148,26 @@ public partial class PlayerHostControl : UserControl
                         PlayStateChanged?.Invoke(ip.GetBoolean());
                     }
                     break;
+                case "videoDimensions":
+                    if (root.TryGetProperty("width", out var vwProp) && vwProp.ValueKind == JsonValueKind.Number
+                        && root.TryGetProperty("height", out var vhProp) && vhProp.ValueKind == JsonValueKind.Number)
+                    {
+                        var vw = vwProp.GetInt32();
+                        var vh = vhProp.GetInt32();
+                        if (vw > 0 && vh > 0) VideoDimensionsChanged?.Invoke(vw, vh);
+                    }
+                    break;
+                case "sendDanmaku":
+                    if (root.TryGetProperty("text", out var dmTextProp) && dmTextProp.ValueKind == JsonValueKind.String)
+                    {
+                        var text = dmTextProp.GetString() ?? string.Empty;
+                        var reqId = root.TryGetProperty("requestId", out var ridProp) && ridProp.ValueKind == JsonValueKind.Number
+                            ? ridProp.GetInt32() : 0;
+                        var curTime = root.TryGetProperty("currentTime", out var dmtProp) && dmtProp.ValueKind == JsonValueKind.Number
+                            ? dmtProp.GetDouble() : CurrentPlaybackSeconds;
+                        SendDanmakuRequested?.Invoke(text, reqId, curTime);
+                    }
+                    break;
                 case "toggleFullscreen":
                     FullscreenToggleRequested?.Invoke();
                     break;
@@ -222,6 +244,9 @@ public partial class PlayerHostControl : UserControl
 
     public void AppendLocalDanmaku(string text, string color = "#FFFFFF")
         => SendMessage(new { type = "appendLocalDanmaku", text, color });
+
+    public void SendDanmakuResult(int requestId, bool ok, string? message = null)
+        => SendMessage(new { type = "danmakuSendResult", requestId, ok, message });
 
     public void PushLiveDanmaku(string text, string color = "#FFFFFF", bool isSelf = false)
         => SendMessage(new { type = "pushLiveDanmaku", text, color, isSelf });

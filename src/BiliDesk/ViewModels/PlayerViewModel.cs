@@ -19,8 +19,21 @@ public partial class SelectableFolderItem : ObservableObject
     public string DisplayTitle => $"{Title} ({MediaCount})";
 }
 
+public sealed partial class WatchModuleTab : ObservableObject
+{
+    public string Key { get; init; } = string.Empty;
+    [ObservableProperty] private string _label = string.Empty;
+    [ObservableProperty] private bool _isActive;
+}
+
 public partial class PlayerViewModel : ObservableObject
 {
+    public const string ModulePlaylist = "playlist";
+    public const string ModuleComments = "comments";
+    public const string ModuleDescription = "description";
+    public const string ModuleRelated = "related";
+    public const string ModuleDanmaku = "danmaku";
+
     private readonly BiliApiService _api;
     private readonly LocalMediaServer _mediaServer;
     private readonly Func<AppSettings> _settingsProvider;
@@ -36,10 +49,14 @@ public partial class PlayerViewModel : ObservableObject
 
     [ObservableProperty] private VideoDetail? _detail;
     [ObservableProperty] private VideoPageItem? _currentPage;
+    [ObservableProperty] private double _videoAspectRatio = 16.0 / 9.0;
+    [ObservableProperty] private string _collectionTitle = string.Empty;
+    [ObservableProperty] private int _totalDanmakuCount;
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _isSidePanelOpen = true;
-    [ObservableProperty] private string _activeSideTab = "related"; // parts | related | danmaku
+    [ObservableProperty] private string _activeSideTab = ModuleComments;
+    [ObservableProperty] private string _activeBottomTab = string.Empty;
     [ObservableProperty] private bool _isLiked;
     [ObservableProperty] private bool _isCoined;
     [ObservableProperty] private bool _isFavorited;
@@ -68,11 +85,14 @@ public partial class PlayerViewModel : ObservableObject
     public Func<double>? CurrentTimeProvider { get; set; }
 
     public ObservableCollection<VideoPageItem> Pages { get; } = [];
+    public ObservableCollection<VideoCollectionEpisode> CollectionEpisodes { get; } = [];
     public ObservableCollection<CommentItem> Comments { get; } = [];
     public ObservableCollection<CommentItem> ThreadReplies { get; } = [];
     public ObservableCollection<DanmakuItem> DanmakuList { get; } = [];
     public ObservableCollection<VideoCard> RelatedVideos { get; } = [];
     public ObservableCollection<SelectableFolderItem> FavoritePickerFolders { get; } = [];
+    public ObservableCollection<WatchModuleTab> SideTabs { get; } = [];
+    public ObservableCollection<WatchModuleTab> BottomTabs { get; } = [];
 
     public bool HasReplyTarget => ReplyTargetComment is not null;
     public string ReplyTargetBanner => ReplyTargetComment is null ? string.Empty : $"正在回复 @{ReplyTargetComment.AuthorName}";
@@ -94,6 +114,7 @@ public partial class PlayerViewModel : ObservableObject
     public event Action? TogglePlayRequested;
     public event Action? StopRequested;
     public event Action? BangumiFollowChanged;
+    public event Action? LayoutPreferencesChanged;
 
     partial void OnReplyTargetCommentChanged(CommentItem? value)
     {
@@ -145,6 +166,8 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     public bool HasMultiplePages => Pages.Count > 1;
+    public bool HasCollection => CollectionEpisodes.Count > 1;
+    public bool HasPlaylist => HasMultiplePages || HasCollection;
     public bool IsBangumi => Detail?.IsBangumi == true;
     public bool IsTripled => IsLiked && IsCoined && IsFavorited;
     public string TripleLabel => IsTripled ? "已三连" : "一键三连";
@@ -158,13 +181,202 @@ public partial class PlayerViewModel : ObservableObject
     public string FavoriteCountText => Detail is null ? "收藏" : VideoCard.FormatCount(Detail.FavoriteCount);
     public string ShareCountText => Detail is { ShareCount: > 0 } ? VideoCard.FormatCount(Detail.ShareCount) : "分享";
     public string CommentTabLabel => Detail is { ReplyCount: > 0 } ? $"评论 {VideoCard.FormatCount(Detail.ReplyCount)}" : "评论";
-    public string DanmakuCountBadge => DanmakuList.Count > 0 ? $"已装填 {DanmakuList.Count} 条弹幕" : "实时弹幕";
+    public string DanmakuCountBadge => TotalDanmakuCount > 0 ? $"已装填 {TotalDanmakuCount} 条弹幕" : "暂无弹幕";
+    public string DanmakuTabLabel => TotalDanmakuCount > 0 ? $"弹幕 ({VideoCard.FormatCount(TotalDanmakuCount)})" : "弹幕列表";
     public string DescriptionToggleLabel => IsDescriptionExpanded ? "收起简介" : "展开全部";
-    public string PagesCountLabel => Pages.Count > 1 ? $"选集 ({Pages.Count})" : "选集";
+    public string PagesCountLabel => Pages.Count > 1 ? $"分P ({Pages.Count})" : "选集";
+    public string CollectionCountLabel => CollectionEpisodes.Count > 1 ? $"合集 ({CollectionEpisodes.Count})" : "合集";
+    public string PlaylistTabLabel => (HasMultiplePages, HasCollection) switch
+    {
+        (true, true) => "分P / 合集",
+        (false, true) => $"合集 ({CollectionEpisodes.Count})",
+        (true, false) => IsBangumi ? $"选集 ({Pages.Count})" : $"分P ({Pages.Count})",
+        _ => "选集"
+    };
     public string SidePanelToggleLabel => IsSidePanelOpen ? "收起侧栏" : "展开侧栏";
 
+    public bool IsDescriptionInBottom => GetModulePlacement(ModuleDescription) == "bottom";
+    public bool HasSideModules => SideTabs.Count > 0;
+    public bool ShowSidePanel => IsSidePanelOpen && HasSideModules;
+    public bool ShowBottomTabBar => BottomTabs.Count > 1;
+    public bool HasBottomFeedModules => BottomTabs.Count > 0;
+    public double RecommendedBottomMinHeight => HasBottomFeedModules
+        ? 236
+        : (IsDescriptionInBottom ? 176 : 112);
+
     partial void OnIsDescriptionExpandedChanged(bool value) => OnPropertyChanged(nameof(DescriptionToggleLabel));
-    partial void OnIsSidePanelOpenChanged(bool value) => OnPropertyChanged(nameof(SidePanelToggleLabel));
+    partial void OnIsSidePanelOpenChanged(bool value)
+    {
+        OnPropertyChanged(nameof(SidePanelToggleLabel));
+        OnPropertyChanged(nameof(ShowSidePanel));
+    }
+    partial void OnTotalDanmakuCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(DanmakuCountBadge));
+        OnPropertyChanged(nameof(DanmakuTabLabel));
+        UpdateTabLabels();
+    }
+    partial void OnActiveSideTabChanged(string value) => SyncTabActiveStates();
+    partial void OnActiveBottomTabChanged(string value) => SyncTabActiveStates();
+
+    public string GetModulePlacement(string moduleKey)
+    {
+        var s = _settingsProvider();
+        return moduleKey switch
+        {
+            ModuleComments => AppSettings.NormalizePlacement(s.PanelPlacementComments, "side"),
+            ModuleDescription => AppSettings.NormalizePlacement(s.PanelPlacementDescription, "bottom"),
+            ModuleRelated => AppSettings.NormalizePlacement(s.PanelPlacementRelated, "side"),
+            ModuleDanmaku => AppSettings.NormalizePlacement(s.PanelPlacementDanmaku, "side"),
+            ModulePlaylist or "parts" => AppSettings.NormalizePlacement(s.PanelPlacementPlaylist, "side"),
+            _ => "side"
+        };
+    }
+
+    public static string NormalizeModuleKey(string? key) => key switch
+    {
+        "parts" => ModulePlaylist,
+        ModulePlaylist => ModulePlaylist,
+        ModuleComments => ModuleComments,
+        ModuleDescription => ModuleDescription,
+        ModuleRelated => ModuleRelated,
+        ModuleDanmaku => ModuleDanmaku,
+        _ => ModuleComments
+    };
+
+    public string GetModuleTabLabel(string key) => key switch
+    {
+        ModulePlaylist => PlaylistTabLabel,
+        ModuleComments => CommentTabLabel,
+        ModuleDescription => "简介",
+        ModuleRelated => "相关推荐",
+        ModuleDanmaku => DanmakuTabLabel,
+        _ => key
+    };
+
+    public void RefreshLayoutPreferences(bool preferPlaylistWhenPresent = false, string? preferredSideTab = null)
+    {
+        var sideOrder = new[] { ModulePlaylist, ModuleComments, ModuleRelated, ModuleDanmaku, ModuleDescription };
+        var bottomOrder = new[] { ModulePlaylist, ModuleComments, ModuleRelated, ModuleDanmaku };
+
+        var nextSide = new List<string>();
+        foreach (var k in sideOrder)
+        {
+            if (k == ModulePlaylist && !HasPlaylist) continue;
+            if (GetModulePlacement(k) == "side") nextSide.Add(k);
+        }
+
+        var nextBottom = new List<string>();
+        foreach (var k in bottomOrder)
+        {
+            if (k == ModulePlaylist && !HasPlaylist) continue;
+            if (GetModulePlacement(k) == "bottom") nextBottom.Add(k);
+        }
+
+        RebuildTabCollection(SideTabs, nextSide);
+        RebuildTabCollection(BottomTabs, nextBottom);
+
+        if (!string.IsNullOrEmpty(preferredSideTab) && nextSide.Contains(preferredSideTab))
+        {
+            ActiveSideTab = preferredSideTab;
+        }
+        else if (preferPlaylistWhenPresent && HasPlaylist)
+        {
+            if (nextSide.Contains(ModulePlaylist)) ActiveSideTab = ModulePlaylist;
+            else if (nextBottom.Contains(ModulePlaylist)) ActiveBottomTab = ModulePlaylist;
+        }
+
+        if (nextSide.Count == 0)
+        {
+            ActiveSideTab = string.Empty;
+        }
+        else if (!nextSide.Contains(ActiveSideTab))
+        {
+            ActiveSideTab = nextSide.Contains(ModuleComments)
+                ? ModuleComments
+                : nextSide[0];
+        }
+
+        if (nextBottom.Count == 0)
+        {
+            ActiveBottomTab = string.Empty;
+        }
+        else if (!nextBottom.Contains(ActiveBottomTab))
+        {
+            ActiveBottomTab = nextBottom.Contains(ModuleComments)
+                ? ModuleComments
+                : nextBottom[0];
+        }
+
+        SyncTabActiveStates();
+        OnPropertyChanged(nameof(IsDescriptionInBottom));
+        OnPropertyChanged(nameof(HasSideModules));
+        OnPropertyChanged(nameof(ShowSidePanel));
+        OnPropertyChanged(nameof(ShowBottomTabBar));
+        OnPropertyChanged(nameof(HasBottomFeedModules));
+        OnPropertyChanged(nameof(RecommendedBottomMinHeight));
+        LayoutPreferencesChanged?.Invoke();
+    }
+
+    private void RebuildTabCollection(ObservableCollection<WatchModuleTab> target, List<string> keys)
+    {
+        bool same = target.Count == keys.Count;
+        if (same)
+        {
+            for (int i = 0; i < keys.Count; i++)
+            {
+                if (target[i].Key != keys[i]) { same = false; break; }
+            }
+        }
+        if (same)
+        {
+            foreach (var tab in target) tab.Label = GetModuleTabLabel(tab.Key);
+            return;
+        }
+        target.Clear();
+        foreach (var k in keys)
+        {
+            target.Add(new WatchModuleTab { Key = k, Label = GetModuleTabLabel(k) });
+        }
+    }
+
+    private void UpdateTabLabels()
+    {
+        foreach (var t in SideTabs) t.Label = GetModuleTabLabel(t.Key);
+        foreach (var t in BottomTabs) t.Label = GetModuleTabLabel(t.Key);
+    }
+
+    private void SyncTabActiveStates()
+    {
+        foreach (var t in SideTabs) t.IsActive = t.Key == ActiveSideTab;
+        foreach (var t in BottomTabs) t.IsActive = t.Key == ActiveBottomTab;
+    }
+
+    public void UpdateVideoDimensions(int width, int height)
+    {
+        if (width <= 0 || height <= 0) return;
+        var ratio = Math.Clamp((double)width / height, 0.42, 2.5);
+        if (Math.Abs(ratio - VideoAspectRatio) > 0.005)
+        {
+            VideoAspectRatio = ratio;
+        }
+    }
+
+    private void ApplyInitialAspectRatio(VideoDetail detail, VideoPageItem? page)
+    {
+        if (page is { DimensionWidth: > 0, DimensionHeight: > 0 })
+        {
+            UpdateVideoDimensions(page.DimensionWidth, page.DimensionHeight);
+        }
+        else if (detail is { DimensionWidth: > 0, DimensionHeight: > 0 })
+        {
+            UpdateVideoDimensions(detail.DimensionWidth, detail.DimensionHeight);
+        }
+        else
+        {
+            VideoAspectRatio = 16.0 / 9.0;
+        }
+    }
     public string MetaSummary
     {
         get
@@ -200,6 +412,7 @@ public partial class PlayerViewModel : ObservableObject
         _saveSettings = saveSettings;
         _userProvider = userProvider;
         _notify = notify;
+        RefreshLayoutPreferences();
     }
 
     public async Task LoadVideoAsync(string bvidOrAid, long? preferredCid = null)
@@ -239,8 +452,29 @@ public partial class PlayerViewModel : ObservableObject
 
             Pages.Clear();
             foreach (var p in detail.Pages) Pages.Add(p);
+
+            CollectionEpisodes.Clear();
+            CollectionTitle = detail.Collection?.Title ?? string.Empty;
+            if (detail.Collection is not null)
+            {
+                foreach (var sec in detail.Collection.Sections)
+                {
+                    foreach (var ep in sec.Episodes)
+                    {
+                        ep.IsCurrent = (!string.IsNullOrWhiteSpace(ep.Bvid)
+                                        && string.Equals(ep.Bvid, detail.Bvid, StringComparison.OrdinalIgnoreCase))
+                                       || (ep.Aid > 0 && ep.Aid == detail.Aid);
+                        CollectionEpisodes.Add(ep);
+                    }
+                }
+            }
+
             OnPropertyChanged(nameof(HasMultiplePages));
+            OnPropertyChanged(nameof(HasCollection));
+            OnPropertyChanged(nameof(HasPlaylist));
             OnPropertyChanged(nameof(PagesCountLabel));
+            OnPropertyChanged(nameof(CollectionCountLabel));
+            OnPropertyChanged(nameof(PlaylistTabLabel));
 
             var targetPage = preferredCid.HasValue
                 ? Pages.FirstOrDefault(p => p.Cid == preferredCid.Value) ?? Pages.FirstOrDefault()
@@ -251,17 +485,15 @@ public partial class PlayerViewModel : ObservableObject
                 Cid = detail.Cid,
                 Page = 1,
                 PartTitle = detail.Title,
-                DurationSeconds = detail.DurationSeconds
+                DurationSeconds = detail.DurationSeconds,
+                DimensionWidth = detail.DimensionWidth,
+                DimensionHeight = detail.DimensionHeight
             };
 
-            if (HasMultiplePages && ActiveSideTab == "related")
-            {
-                ActiveSideTab = "parts";
-            }
-            else if (!HasMultiplePages && ActiveSideTab == "parts")
-            {
-                ActiveSideTab = "related";
-            }
+            ApplyInitialAspectRatio(detail, CurrentPage);
+            TotalDanmakuCount = 0;
+            DanmakuList.Clear();
+            RefreshLayoutPreferences(preferPlaylistWhenPresent: HasPlaylist);
 
             var playTask = LoadStreamForCurrentPageAsync(_settingsProvider().PreferredQuality, startTime: 0, ct);
             var relationTask = LoadRelationStatusAsync(detail, ct);
@@ -296,7 +528,11 @@ public partial class PlayerViewModel : ObservableObject
         OnPropertyChanged(nameof(ShareCountText));
         OnPropertyChanged(nameof(CommentTabLabel));
         OnPropertyChanged(nameof(DanmakuCountBadge));
+        OnPropertyChanged(nameof(DanmakuTabLabel));
         OnPropertyChanged(nameof(PagesCountLabel));
+        OnPropertyChanged(nameof(CollectionCountLabel));
+        OnPropertyChanged(nameof(PlaylistTabLabel));
+        UpdateTabLabels();
     }
 
     public async Task LoadBangumiAsync(long? seasonId, long? preferredEpId = null)
@@ -392,11 +628,20 @@ public partial class PlayerViewModel : ObservableObject
 
             Pages.Clear();
             foreach (var p in pageItems) Pages.Add(p);
+            CollectionEpisodes.Clear();
+            CollectionTitle = string.Empty;
             OnPropertyChanged(nameof(HasMultiplePages));
+            OnPropertyChanged(nameof(HasCollection));
+            OnPropertyChanged(nameof(HasPlaylist));
             OnPropertyChanged(nameof(PagesCountLabel));
+            OnPropertyChanged(nameof(CollectionCountLabel));
+            OnPropertyChanged(nameof(PlaylistTabLabel));
 
             CurrentPage = targetPage;
-            ActiveSideTab = Pages.Count > 1 ? "parts" : "related";
+            VideoAspectRatio = 16.0 / 9.0;
+            TotalDanmakuCount = 0;
+            DanmakuList.Clear();
+            RefreshLayoutPreferences(preferPlaylistWhenPresent: HasPlaylist);
 
             double resumeSec = 0;
             if (preferredEpId is not > 0
@@ -505,6 +750,7 @@ public partial class PlayerViewModel : ObservableObject
     {
         if (page is null || Detail is null || (page.Cid == CurrentPage?.Cid && page.EpId == CurrentPage?.EpId)) return;
         CurrentPage = page;
+        ApplyInitialAspectRatio(Detail, page);
 
         if (Detail.IsBangumi)
         {
@@ -542,13 +788,50 @@ public partial class PlayerViewModel : ObservableObject
         await LoadStreamForCurrentPageAsync(_settingsProvider().PreferredQuality, startTime: 0, CancellationToken.None);
     }
 
+    [RelayCommand]
+    public async Task SelectCollectionEpisodeAsync(VideoCollectionEpisode? episode)
+    {
+        if (episode is null) return;
+        if (Detail is not null
+            && !string.IsNullOrWhiteSpace(episode.Bvid)
+            && string.Equals(Detail.Bvid, episode.Bvid, StringComparison.OrdinalIgnoreCase)
+            && (episode.Cid <= 0 || CurrentPage?.Cid == episode.Cid))
+        {
+            return;
+        }
+
+        var targetId = !string.IsNullOrWhiteSpace(episode.Bvid) ? episode.Bvid : $"av{episode.Aid}";
+        await LoadVideoAsync(targetId, episode.Cid > 0 ? episode.Cid : null);
+    }
+
     public async Task PlayNextPageIfAvailableAsync()
     {
-        if (CurrentPage is null || Pages.Count <= 1) return;
-        var idx = Pages.IndexOf(CurrentPage);
-        if (idx >= 0 && idx + 1 < Pages.Count)
+        if (CurrentPage is not null && Pages.Count > 1)
         {
-            await SelectPageAsync(Pages[idx + 1]);
+            var idx = Pages.IndexOf(CurrentPage);
+            if (idx >= 0 && idx + 1 < Pages.Count)
+            {
+                await SelectPageAsync(Pages[idx + 1]);
+                return;
+            }
+        }
+
+        if (HasCollection && Detail is not null)
+        {
+            var epIdx = -1;
+            for (int i = 0; i < CollectionEpisodes.Count; i++)
+            {
+                var ep = CollectionEpisodes[i];
+                if (ep.IsCurrent || (!string.IsNullOrWhiteSpace(ep.Bvid) && string.Equals(ep.Bvid, Detail.Bvid, StringComparison.OrdinalIgnoreCase)))
+                {
+                    epIdx = i;
+                    break;
+                }
+            }
+            if (epIdx >= 0 && epIdx + 1 < CollectionEpisodes.Count)
+            {
+                await SelectCollectionEpisodeAsync(CollectionEpisodes[epIdx + 1]);
+            }
         }
     }
 
@@ -573,6 +856,15 @@ public partial class PlayerViewModel : ObservableObject
         StatusMessage = string.Empty;
 
         var targetQ = PickBestAvailableQuality(playInfo, preferredQuality);
+        var bestVideoStream = playInfo.VideoStreams.FirstOrDefault(s => s.Id == targetQ && s.Width > 0 && s.Height > 0)
+                              ?? playInfo.VideoStreams.FirstOrDefault(s => s.Width > 0 && s.Height > 0);
+        if (bestVideoStream is not null
+            && (CurrentPage.DimensionWidth <= 0 || CurrentPage.DimensionHeight <= 0)
+            && (Detail.DimensionWidth <= 0 || Detail.DimensionHeight <= 0))
+        {
+            UpdateVideoDimensions(bestVideoStream.Width, bestVideoStream.Height);
+        }
+
         var videoCandidates = playInfo.VideoStreams
             .Where(s => s.Id == targetQ)
             .Select(BuildDashStreamPayload)
@@ -712,9 +1004,9 @@ public partial class PlayerViewModel : ObservableObject
 
             Application.Current?.Dispatcher.Invoke(() =>
             {
+                TotalDanmakuCount = items.Count;
                 DanmakuList.Clear();
-                foreach (var d in items.Take(400)) DanmakuList.Add(d);
-                OnPropertyChanged(nameof(DanmakuCountBadge));
+                foreach (var d in items.Take(600)) DanmakuList.Add(d);
             });
 
             var jsItems = items.Select(d => new
@@ -782,14 +1074,21 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public Task LoadMoreActiveCommentFeedAsync()
-        => IsCommentThreadOpen ? LoadMoreThreadRepliesAsync() : LoadMoreCommentsAsync();
+    public Task LoadMoreActiveCommentFeedAsync(string? region = null)
+    {
+        if (string.Equals(region, "side", StringComparison.OrdinalIgnoreCase) && ActiveSideTab != ModuleComments)
+            return Task.CompletedTask;
+        if (string.Equals(region, "bottom", StringComparison.OrdinalIgnoreCase) && ActiveBottomTab != ModuleComments)
+            return Task.CompletedTask;
+        return IsCommentThreadOpen ? LoadMoreThreadRepliesAsync() : LoadMoreCommentsAsync();
+    }
 
     [RelayCommand]
     public void StartReplyToComment(CommentItem? target)
     {
         if (target is null) return;
         ReplyTargetComment = target;
+        ActivateModule(ModuleComments);
         FocusCommentBoxRequested?.Invoke();
     }
 
@@ -1007,17 +1306,27 @@ public partial class PlayerViewModel : ObservableObject
     [RelayCommand]
     public async Task SendDanmakuAsync()
     {
-        if (Detail is null || CurrentPage is null || string.IsNullOrWhiteSpace(DanmakuInput) || IsSendingDanmaku) return;
+        if (string.IsNullOrWhiteSpace(DanmakuInput)) return;
+        var (ok, _) = await SendDanmakuFromPlayerAsync(DanmakuInput, null);
+        if (ok) DanmakuInput = string.Empty;
+    }
+
+    public async Task<(bool Ok, string Message)> SendDanmakuFromPlayerAsync(string rawText, double? progressSec)
+    {
+        if (Detail is null || CurrentPage is null || IsSendingDanmaku)
+            return (false, "当前视频尚未就绪");
+        var text = (rawText ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(text))
+            return (false, "弹幕内容不能为空");
+
         IsSendingDanmaku = true;
         try
         {
-            var text = DanmakuInput.Trim();
-            var curSec = CurrentTimeProvider?.Invoke() ?? 0;
-            var (ok, msg) = await _api.SendDanmakuAsync(Detail.Aid, CurrentPage.Cid, text, (int)(curSec * 1000));
+            var curSec = progressSec ?? CurrentTimeProvider?.Invoke() ?? 0;
+            var (ok, msg) = await _api.SendDanmakuAsync(Detail.Aid, CurrentPage.Cid, text, (int)(Math.Max(0, curSec) * 1000));
             _notify(msg);
             if (ok)
             {
-                DanmakuInput = string.Empty;
                 LocalDanmakuAppended?.Invoke(text, "#FFFFFF");
                 DanmakuList.Insert(0, new DanmakuItem
                 {
@@ -1025,8 +1334,9 @@ public partial class PlayerViewModel : ObservableObject
                     Content = text,
                     Color = 0xFFFFFF
                 });
-                OnPropertyChanged(nameof(DanmakuCountBadge));
+                TotalDanmakuCount++;
             }
+            return (ok, msg);
         }
         finally
         {
@@ -1120,7 +1430,46 @@ public partial class PlayerViewModel : ObservableObject
     public void ToggleSidePanel() => IsSidePanelOpen = !IsSidePanelOpen;
 
     [RelayCommand]
-    public void SwitchSideTab(string tab) => ActiveSideTab = tab;
+    public void SwitchSideTab(string tab)
+    {
+        var key = NormalizeModuleKey(tab);
+        if (SideTabs.Any(t => t.Key == key))
+        {
+            ActiveSideTab = key;
+        }
+        else if (BottomTabs.Any(t => t.Key == key))
+        {
+            ActiveBottomTab = key;
+        }
+        else
+        {
+            ActiveSideTab = key;
+        }
+    }
+
+    [RelayCommand]
+    public void SwitchBottomTab(string tab)
+    {
+        var key = NormalizeModuleKey(tab);
+        if (BottomTabs.Any(t => t.Key == key))
+        {
+            ActiveBottomTab = key;
+        }
+    }
+
+    public void ActivateModule(string moduleKey)
+    {
+        var key = NormalizeModuleKey(moduleKey);
+        if (SideTabs.Any(t => t.Key == key))
+        {
+            if (!IsSidePanelOpen) IsSidePanelOpen = true;
+            ActiveSideTab = key;
+        }
+        else if (BottomTabs.Any(t => t.Key == key))
+        {
+            ActiveBottomTab = key;
+        }
+    }
 
     [RelayCommand]
     public void ToggleDescription() => IsDescriptionExpanded = !IsDescriptionExpanded;
@@ -1306,7 +1655,12 @@ public partial class PlayerViewModel : ObservableObject
         {
             return $"https://www.bilibili.com/bangumi/play/ep{CurrentPage.EpId}";
         }
-        return $"https://www.bilibili.com/video/{Detail.Bvid}";
+        var baseUrl = $"https://www.bilibili.com/video/{Detail.Bvid}";
+        if (Pages.Count > 1 && CurrentPage is { Page: > 1 })
+        {
+            return $"{baseUrl}?p={CurrentPage.Page}";
+        }
+        return baseUrl;
     }
 
     [RelayCommand]
@@ -1337,7 +1691,7 @@ public partial class PlayerViewModel : ObservableObject
         if (Detail is null) return;
         var sec = Math.Max(0, (int)Math.Floor(CurrentTimeProvider?.Invoke() ?? 0));
         var url = GetCanonicalShareUrl();
-        var timedUrl = sec > 0 ? $"{url}?t={sec}" : url;
+        var timedUrl = sec > 0 ? $"{url}{(url.Contains('?') ? "&" : "?")}t={sec}" : url;
         Clipboard.SetText(timedUrl);
         IsSharePanelOpen = false;
         _notify(sec > 0 ? $"已复制当前进度链接 ({VideoCard.FormatDuration(sec)})" : "已复制视频链接");

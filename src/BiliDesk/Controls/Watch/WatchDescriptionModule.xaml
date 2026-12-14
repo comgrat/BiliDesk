@@ -1,0 +1,57 @@
+<UserControl x:Class="BiliDesk.Controls.Watch.WatchDescriptionModule"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Padding="13,11"
+            CornerRadius="12"
+            Background="{DynamicResource BgSurfaceBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="1">
+        <StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Grid.Column="0"
+                           Text="{Binding MetaSummary}"
+                           FontSize="12.2"
+                           FontWeight="SemiBold"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"
+                           ToolTip="{Binding MetaSummary}" />
+                <Button Grid.Column="1"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Cursor="Hand"
+                        Padding="6,2"
+                        Margin="6,0,0,0"
+                        Command="{Binding ToggleDescriptionCommand}">
+                    <TextBlock Text="{Binding DescriptionToggleLabel}"
+                               FontSize="11.8"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource AccentBrush}" />
+                </Button>
+            </Grid>
+
+            <TextBlock Text="{Binding Detail.Description}"
+                       FontSize="12.6"
+                       LineHeight="19.5"
+                       Margin="0,6,0,0"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       TextWrapping="Wrap"
+                       TextTrimming="CharacterEllipsis"
+                       Visibility="{Binding Detail.Description, Converter={StaticResource StringToVis}}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="MaxHeight" Value="40" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsDescriptionExpanded}" Value="True">
+                                <Setter Property="MaxHeight" Value="Infinity" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </StackPanel>
+    </Border>
+</UserControl>

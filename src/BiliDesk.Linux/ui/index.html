@@ -120,6 +120,21 @@
         <label>弹幕字号缩放<input id="danmakuScale" type="range" min="0.7" max="1.4" step="0.1"><output for="danmakuScale"></output></label>
       </section>
       <section>
+        <h2>观看页模块布局（底栏 / 侧栏自定义）</h2>
+        <p>自由决定评论、简介、相关推荐、弹幕列表和分P/合集显示在视频下方（竖屏视频时自动转为左侧栏）还是右侧栏，更改实时生效。</p>
+        <div class="layoutPresets">
+          <button type="button" data-layout-preset="sidebar">预设：侧栏刷评（推荐）</button>
+          <button type="button" data-layout-preset="youtube">预设：底栏长评（YouTube 风）</button>
+        </div>
+        <div class="layoutGrid">
+          <div class="layoutRow"><span>评论区</span><div class="themes"><label><input type="radio" name="panelPlacementComments" value="bottom"> 下方 / 竖屏左栏</label><label><input type="radio" name="panelPlacementComments" value="side"> 右侧栏</label></div></div>
+          <div class="layoutRow"><span>视频简介</span><div class="themes"><label><input type="radio" name="panelPlacementDescription" value="bottom"> 下方 / 竖屏左栏</label><label><input type="radio" name="panelPlacementDescription" value="side"> 右侧栏</label></div></div>
+          <div class="layoutRow"><span>相关推荐</span><div class="themes"><label><input type="radio" name="panelPlacementRelated" value="bottom"> 下方 / 竖屏左栏</label><label><input type="radio" name="panelPlacementRelated" value="side"> 右侧栏</label></div></div>
+          <div class="layoutRow"><span>弹幕列表</span><div class="themes"><label><input type="radio" name="panelPlacementDanmaku" value="bottom"> 下方 / 竖屏左栏</label><label><input type="radio" name="panelPlacementDanmaku" value="side"> 右侧栏</label></div></div>
+          <div class="layoutRow"><span>分P / 合集选集</span><div class="themes"><label><input type="radio" name="panelPlacementPlaylist" value="bottom"> 下方 / 竖屏左栏</label><label><input type="radio" name="panelPlacementPlaylist" value="side"> 右侧栏</label></div></div>
+        </div>
+      </section>
+      <section>
         <h2>屏蔽词与屏蔽 UP 主</h2>
         <p>从首页隐藏标题包含屏蔽词或指定 UP 主发布的视频。名单只保存在本机。</p>
         <form id="blockedKeywords"><input aria-label="屏蔽词" maxlength="100" required placeholder="输入关键词"><button>＋ 添加屏蔽词</button></form>

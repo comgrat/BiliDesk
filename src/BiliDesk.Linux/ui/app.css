@@ -218,6 +218,12 @@ input, textarea, select { min-width: 0 }
 #preferences :is(label,p):last-child { margin-bottom: 0 }
 .themes { flex-wrap: wrap; gap: 24px }
 #preferences .themes label { margin: 12px 0 0 }
+.layoutPresets { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 14px }
+.layoutGrid { display: flex; flex-direction: column; gap: 10px }
+.layoutRow { display: flex; align-items: center; gap: 18px; flex-wrap: wrap }
+.layoutRow > span { width: 130px; color: var(--secondary); flex-shrink: 0 }
+.layoutRow .themes { gap: 18px }
+#preferences .layoutRow .themes label { margin: 0 }
 :is(#preferences,#login) form { display: flex; gap: 8px; margin: 10px 0 }
 :is(#preferences,#login) form input { flex: 1 }
 #preferences form { max-width: 490px }

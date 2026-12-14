@@ -16,6 +16,7 @@ public partial class SettingsViewModel : ObservableObject
     private readonly CredentialStore _store;
     private readonly ThemeService _themeService;
     private readonly Action _onFilterChanged;
+    private readonly Action<string?> _onWatchLayoutChanged;
     private readonly Action<string> _notify;
 
     [ObservableProperty] private AppThemeMode _selectedTheme;
@@ -23,6 +24,11 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _danmakuEnabled;
     [ObservableProperty] private double _danmakuOpacity;
     [ObservableProperty] private double _danmakuScale;
+    [ObservableProperty] private string _panelPlacementComments = "side";
+    [ObservableProperty] private string _panelPlacementDescription = "bottom";
+    [ObservableProperty] private string _panelPlacementRelated = "side";
+    [ObservableProperty] private string _panelPlacementDanmaku = "side";
+    [ObservableProperty] private string _panelPlacementPlaylist = "side";
     [ObservableProperty] private string _newKeyword = string.Empty;
     [ObservableProperty] private string _newAuthor = string.Empty;
 
@@ -47,12 +53,14 @@ public partial class SettingsViewModel : ObservableObject
         CredentialStore store,
         ThemeService themeService,
         Action onFilterChanged,
+        Action<string?> onWatchLayoutChanged,
         Action<string> notify)
     {
         _settings = settings;
         _store = store;
         _themeService = themeService;
         _onFilterChanged = onFilterChanged;
+        _onWatchLayoutChanged = onWatchLayoutChanged;
         _notify = notify;
 
         _selectedTheme = settings.ThemeMode;
@@ -60,6 +68,11 @@ public partial class SettingsViewModel : ObservableObject
         _danmakuEnabled = settings.DanmakuEnabled;
         _danmakuOpacity = settings.DanmakuOpacity;
         _danmakuScale = settings.DanmakuScale;
+        _panelPlacementComments = AppSettings.NormalizePlacement(settings.PanelPlacementComments, "side");
+        _panelPlacementDescription = AppSettings.NormalizePlacement(settings.PanelPlacementDescription, "bottom");
+        _panelPlacementRelated = AppSettings.NormalizePlacement(settings.PanelPlacementRelated, "side");
+        _panelPlacementDanmaku = AppSettings.NormalizePlacement(settings.PanelPlacementDanmaku, "side");
+        _panelPlacementPlaylist = AppSettings.NormalizePlacement(settings.PanelPlacementPlaylist, "side");
 
         foreach (var k in settings.BlockedKeywords) BlockedKeywords.Add(k);
         foreach (var a in settings.BlockedAuthors) BlockedAuthors.Add(a);
@@ -95,6 +108,66 @@ public partial class SettingsViewModel : ObservableObject
     {
         _settings.DanmakuScale = value;
         _store.SaveSettings(_settings);
+    }
+
+    partial void OnPanelPlacementCommentsChanged(string value)
+    {
+        _settings.PanelPlacementComments = AppSettings.NormalizePlacement(value, "side");
+        _store.SaveSettings(_settings);
+        _onWatchLayoutChanged(null);
+    }
+
+    partial void OnPanelPlacementDescriptionChanged(string value)
+    {
+        _settings.PanelPlacementDescription = AppSettings.NormalizePlacement(value, "bottom");
+        _store.SaveSettings(_settings);
+        _onWatchLayoutChanged(null);
+    }
+
+    partial void OnPanelPlacementRelatedChanged(string value)
+    {
+        _settings.PanelPlacementRelated = AppSettings.NormalizePlacement(value, "side");
+        _store.SaveSettings(_settings);
+        _onWatchLayoutChanged(null);
+    }
+
+    partial void OnPanelPlacementDanmakuChanged(string value)
+    {
+        _settings.PanelPlacementDanmaku = AppSettings.NormalizePlacement(value, "side");
+        _store.SaveSettings(_settings);
+        _onWatchLayoutChanged(null);
+    }
+
+    partial void OnPanelPlacementPlaylistChanged(string value)
+    {
+        _settings.PanelPlacementPlaylist = AppSettings.NormalizePlacement(value, "side");
+        _store.SaveSettings(_settings);
+        _onWatchLayoutChanged(null);
+    }
+
+    [RelayCommand]
+    public void ApplyWatchLayoutPreset(string preset)
+    {
+        if (string.Equals(preset, "youtube", StringComparison.OrdinalIgnoreCase))
+        {
+            PanelPlacementComments = "bottom";
+            PanelPlacementDescription = "bottom";
+            PanelPlacementRelated = "side";
+            PanelPlacementDanmaku = "side";
+            PanelPlacementPlaylist = "side";
+            _onWatchLayoutChanged(PlayerViewModel.ModuleRelated);
+            _notify("已切换为「底栏长评（YouTube 风）」布局");
+        }
+        else
+        {
+            PanelPlacementComments = "side";
+            PanelPlacementDescription = "bottom";
+            PanelPlacementRelated = "side";
+            PanelPlacementDanmaku = "side";
+            PanelPlacementPlaylist = "side";
+            _onWatchLayoutChanged(PlayerViewModel.ModuleComments);
+            _notify("已切换为「侧栏刷评（推荐）」布局");
+        }
     }
 
     [RelayCommand]

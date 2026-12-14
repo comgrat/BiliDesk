@@ -31,6 +31,11 @@
   const hoverTip = document.getElementById("hoverTip");
 
   const btnDanmaku = document.getElementById("btnDanmaku");
+  const dmComposerWrap = document.getElementById("dmComposerWrap");
+  const btnDmComposeToggle = document.getElementById("btnDmComposeToggle");
+  const dmComposeForm = document.getElementById("dmComposeForm");
+  const dmComposeInput = document.getElementById("dmComposeInput");
+  const btnDmSend = document.getElementById("btnDmSend");
   const danmakuPopover = document.getElementById("danmakuPopover");
   const dmEnabled = document.getElementById("dmEnabled");
   const dmOpacity = document.getElementById("dmOpacity");
@@ -60,6 +65,10 @@
   let isDraggingSeek = false;
   let isAdjustingVolume = false;
   let isHoveringHud = false;
+  let isTypingDanmaku = false;
+  let isSendingDanmaku = false;
+  let dmSendReqSeq = 0;
+  let dmSendResetTimer = null;
   let isFullscreenMode = false;
   let audioOnlyMode = false;
   let isLiveMode = false;
@@ -68,6 +77,8 @@
   let loadGeneration = 0;
   let lastHeartbeatSent = -1;
   let lastTimeTickSent = -1;
+  let lastReportedVideoW = 0;
+  let lastReportedVideoH = 0;
 
   function postToHost(type, payload = {}) {
     if (window.chrome && window.chrome.webview) {
@@ -118,7 +129,9 @@
     return (
       !danmakuPopover.classList.contains("hidden") ||
       !speedMenu.classList.contains("hidden") ||
-      !qualityMenu.classList.contains("hidden")
+      !qualityMenu.classList.contains("hidden") ||
+      isTypingDanmaku ||
+      stage.classList.contains("dm-pop-open")
     );
   }
 
@@ -126,6 +139,29 @@
     danmakuPopover.classList.add("hidden");
     speedMenu.classList.add("hidden");
     qualityMenu.classList.add("hidden");
+    stage.classList.remove("dm-pop-open");
+  }
+
+  function syncResponsiveControls() {
+    const w = stage.clientWidth;
+    if (w <= 0) return;
+    const isCompact = w < 700;
+    const isUltraCompact = w < 500;
+    stage.classList.toggle("compact-controls", isCompact);
+    stage.classList.toggle("ultra-compact-controls", isUltraCompact);
+    if (!isCompact) {
+      stage.classList.remove("dm-pop-open");
+    }
+  }
+
+  function reportVideoDimensions() {
+    const vw = video.videoWidth || 0;
+    const vh = video.videoHeight || 0;
+    if (vw > 0 && vh > 0 && (vw !== lastReportedVideoW || vh !== lastReportedVideoH)) {
+      lastReportedVideoW = vw;
+      lastReportedVideoH = vh;
+      postToHost("videoDimensions", { width: vw, height: vh });
+    }
   }
 
   // =========================================================================
@@ -1274,6 +1310,159 @@
     dpr: 1,
     canvasHasContent: false,
     needsStaticRedraw: false,
+    scratchCanvas: null,
+    scratchCtx: null,
+
+    syncOpacity() {
+      canvas.style.opacity = String(clamp(this.opacity, 0.05, 1));
+    },
+
+    ensureScratch(pixW, pixH) {
+      if (!this.scratchCanvas) {
+        this.scratchCanvas = document.createElement("canvas");
+        this.scratchCtx = this.scratchCanvas.getContext("2d");
+      }
+      if (this.scratchCanvas.width < pixW) this.scratchCanvas.width = pixW;
+      if (this.scratchCanvas.height < pixH) this.scratchCanvas.height = pixH;
+      return this.scratchCtx;
+    },
+
+    getStrokeSpec(fontSize) {
+      if (this.strokeMode === "shadow") {
+        return {
+          strokeWidth: Math.max(2.0, fontSize * 0.09),
+          dropX: 1.5,
+          dropY: 1.5,
+          dropAlpha: 0.58,
+          mainAlpha: 0.86
+        };
+      }
+      if (this.strokeMode === "standard") {
+        return {
+          strokeWidth: Math.max(2.8, fontSize * 0.13),
+          dropX: 0,
+          dropY: 0,
+          dropAlpha: 0,
+          mainAlpha: 1.0
+        };
+      }
+      // Default "heavy" (重墨描边): unified flattened silhouette outline + subtle flattened drop shadow
+      return {
+        strokeWidth: Math.max(3.6, fontSize * 0.17),
+        dropX: 1.0,
+        dropY: 1.5,
+        dropAlpha: 0.45,
+        mainAlpha: 1.0
+      };
+    },
+
+    buildSprite(d) {
+      const dpr = this.dpr || window.devicePixelRatio || 1;
+      const fontSize = Math.round(clamp((d.rawSize || 25) * 0.88 * this.scale, 14, 44));
+      const fontStr = `700 ${fontSize}px ${DM_FONT_STACK}`;
+      const spec = this.getStrokeSpec(fontSize);
+
+      ctx.font = fontStr;
+      const textWidth = Math.ceil(ctx.measureText(d.text).width);
+      const textHeight = Math.ceil(fontSize * 1.24);
+      const strokePad = Math.ceil(Math.max(2, spec.strokeWidth * 0.55));
+      const selfPadX = d.isSelf ? 7 : 0;
+      const selfPadY = d.isSelf ? 2 : 0;
+      const padX = strokePad + selfPadX + 2;
+      const padY = strokePad + selfPadY + 2;
+      const extraR = Math.ceil(spec.dropX) + 2;
+      const extraB = Math.ceil(spec.dropY) + 3;
+      const spriteW = Math.max(1, textWidth + padX * 2 + extraR);
+      const spriteH = Math.max(1, textHeight + padY * 2 + extraB);
+      const pixW = Math.ceil(spriteW * dpr);
+      const pixH = Math.ceil(spriteH * dpr);
+
+      // Step 1: Render a 100% opaque flattened stroke silhouette on scratchCanvas.
+      // Because alpha is 1.0, adjacent glyphs' overlapping strokes merge seamlessly
+      // (1.0 over 1.0 = 1.0) with zero double-darkened seams.
+      const sctx = this.ensureScratch(pixW, pixH);
+      sctx.setTransform(1, 0, 0, 1, 0, 0);
+      sctx.clearRect(0, 0, pixW, pixH);
+      sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      sctx.globalAlpha = 1.0;
+      sctx.font = fontStr;
+      sctx.textBaseline = "top";
+      sctx.lineJoin = "round";
+      sctx.lineCap = "round";
+      sctx.miterLimit = 2;
+      sctx.lineWidth = spec.strokeWidth;
+      sctx.strokeStyle = d.isDark ? "#FFFFFF" : "#000000";
+      sctx.strokeText(d.text, padX, padY);
+
+      // Step 2: Composite the flattened silhouette + solid fill onto the item's offscreen sprite.
+      const sprite = document.createElement("canvas");
+      sprite.width = pixW;
+      sprite.height = pixH;
+      const g = sprite.getContext("2d");
+      g.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      if (d.isSelf) {
+        g.save();
+        g.strokeStyle = "#fb7299";
+        g.fillStyle = "rgba(251, 114, 153, 0.22)";
+        g.lineWidth = 1.6;
+        const rx = 2;
+        const ry = 2;
+        const rw = textWidth + (padX - 2) * 2;
+        const rh = textHeight + (padY - 2) * 2;
+        if (g.roundRect) {
+          g.beginPath();
+          g.roundRect(rx, ry, rw, rh, 6);
+          g.fill();
+          g.stroke();
+        } else {
+          g.fillRect(rx, ry, rw, rh);
+          g.strokeRect(rx, ry, rw, rh);
+        }
+        g.restore();
+      }
+
+      if (spec.dropAlpha > 0) {
+        g.save();
+        g.globalAlpha = spec.dropAlpha;
+        g.drawImage(this.scratchCanvas, 0, 0, pixW, pixH, spec.dropX, spec.dropY, spriteW, spriteH);
+        g.restore();
+      }
+
+      g.save();
+      g.globalAlpha = spec.mainAlpha;
+      g.drawImage(this.scratchCanvas, 0, 0, pixW, pixH, 0, 0, spriteW, spriteH);
+      g.restore();
+
+      g.globalAlpha = 1.0;
+      g.font = fontStr;
+      g.textBaseline = "top";
+      g.fillStyle = d.color;
+      g.fillText(d.text, padX, padY);
+
+      d.fontSize = fontSize;
+      d.fontStr = fontStr;
+      d.strokePad = strokePad;
+      d.width = textWidth;
+      d.boxHeight = textHeight + strokePad * 2;
+      d.padX = padX;
+      d.padY = padY;
+      d.spriteW = spriteW;
+      d.spriteH = spriteH;
+      d.sprite = sprite;
+    },
+
+    rebuildSprites() {
+      const w = this.viewW || stage.clientWidth;
+      for (const d of this.activeScroll) {
+        this.buildSprite(d);
+      }
+      for (const f of this.activeFixed) {
+        this.buildSprite(f);
+        if (w > 0) f.x = Math.max(10, (w - f.width) / 2);
+      }
+      this.needsStaticRedraw = this.activeScroll.length > 0 || this.activeFixed.length > 0;
+    },
 
     setItems(list) {
       this.items = Array.isArray(list) ? list : [];
@@ -1302,7 +1491,8 @@
       if (w <= 0 || h <= 0) return;
       const targetW = Math.floor(w * dpr);
       const targetH = Math.floor(h * dpr);
-      if (canvas.width !== targetW || canvas.height !== targetH || this.viewW !== w || this.viewH !== h || this.dpr !== dpr) {
+      const dprChanged = this.dpr !== dpr;
+      if (canvas.width !== targetW || canvas.height !== targetH || this.viewW !== w || this.viewH !== h || dprChanged) {
         this.viewW = w;
         this.viewH = h;
         this.dpr = dpr;
@@ -1310,7 +1500,14 @@
         canvas.height = targetH;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         this.canvasHasContent = false;
-        this.needsStaticRedraw = this.activeScroll.length > 0 || this.activeFixed.length > 0;
+        if (dprChanged) {
+          this.rebuildSprites();
+        } else {
+          for (const f of this.activeFixed) {
+            f.x = Math.max(10, (w - f.width) / 2);
+          }
+          this.needsStaticRedraw = this.activeScroll.length > 0 || this.activeFixed.length > 0;
+        }
       }
     },
 
@@ -1331,7 +1528,8 @@
       const fontStr = `700 ${fontSize}px ${DM_FONT_STACK}`;
       ctx.font = fontStr;
       const textWidth = Math.ceil(ctx.measureText(item.text).width);
-      const strokePad = Math.ceil(Math.max(2, fontSize * 0.12));
+      const spec = this.getStrokeSpec(fontSize);
+      const strokePad = Math.ceil(Math.max(2, spec.strokeWidth * 0.55));
       const boxHeight = Math.ceil(fontSize * 1.24) + strokePad * 2;
       const gapY = Math.max(6, Math.round(fontSize * 0.24));
       const gapX = Math.max(28, Math.round(fontSize * 1.1));
@@ -1356,8 +1554,9 @@
           : findFreeVerticalSlot(blocked, areaTop, areaBottom, boxHeight, false);
         if (y < 0) return;
 
-        this.activeFixed.push({
+        const entry = {
           text: item.text,
+          rawSize,
           color,
           isDark,
           fontSize,
@@ -1371,7 +1570,10 @@
           isBottom,
           isSelf: Boolean(item.self),
           ttl: 4.0
-        });
+        };
+        this.buildSprite(entry);
+        entry.x = Math.max(10, (w - entry.width) / 2);
+        this.activeFixed.push(entry);
         return;
       }
 
@@ -1399,8 +1601,9 @@
       const y = findFreeVerticalSlot(blocked, areaTop, areaBottom, boxHeight, false);
       if (y < 0) return;
 
-      this.activeScroll.push({
+      const entry = {
         text: item.text,
+        rawSize,
         color,
         isDark,
         fontSize,
@@ -1414,58 +1617,16 @@
         y,
         speed,
         isSelf: Boolean(item.self)
-      });
+      };
+      this.buildSprite(entry);
+      this.activeScroll.push(entry);
     },
 
     drawItem(d) {
-      const textY = d.y + d.strokePad;
-      ctx.font = d.fontStr;
-
-      if (d.isSelf) {
-        ctx.save();
-        ctx.strokeStyle = "#fb7299";
-        ctx.fillStyle = "rgba(251, 114, 153, 0.16)";
-        ctx.lineWidth = 1.6;
-        const rx = d.x - 6;
-        const ry = d.y;
-        const rw = d.width + 12;
-        const rh = d.boxHeight;
-        if (ctx.roundRect) {
-          ctx.beginPath();
-          ctx.roundRect(rx, ry, rw, rh, 6);
-          ctx.fill();
-          ctx.stroke();
-        } else {
-          ctx.fillRect(rx, ry, rw, rh);
-          ctx.strokeRect(rx, ry, rw, rh);
-        }
-        ctx.restore();
-      }
-
-      const strokeRgb = d.isDark ? "255, 255, 255" : "0, 0, 0";
-      if (this.strokeMode === "shadow") {
-        ctx.lineWidth = Math.max(2.4, d.fontSize * 0.11);
-        ctx.strokeStyle = `rgba(${strokeRgb}, 0.72)`;
-        ctx.strokeText(d.text, d.x + 1.5, textY + 1.5);
-        ctx.lineWidth = Math.max(2.0, d.fontSize * 0.09);
-        ctx.strokeStyle = `rgba(${strokeRgb}, 0.85)`;
-        ctx.strokeText(d.text, d.x, textY);
-      } else if (this.strokeMode === "standard") {
-        ctx.lineWidth = Math.max(3.4, d.fontSize * 0.16);
-        ctx.strokeStyle = `rgba(${strokeRgb}, 0.92)`;
-        ctx.strokeText(d.text, d.x, textY);
-      } else {
-        // Default "heavy" (重墨描边): crisp outer outline + subtle depth drop stroke for maximum legibility
-        ctx.lineWidth = Math.max(4.6, d.fontSize * 0.22);
-        ctx.strokeStyle = `rgba(${strokeRgb}, 0.56)`;
-        ctx.strokeText(d.text, d.x + 1, textY + 1.5);
-        ctx.lineWidth = Math.max(4.2, d.fontSize * 0.20);
-        ctx.strokeStyle = `rgba(${strokeRgb}, 0.96)`;
-        ctx.strokeText(d.text, d.x, textY);
-      }
-
-      ctx.fillStyle = d.color;
-      ctx.fillText(d.text, d.x, textY);
+      if (!d.sprite) this.buildSprite(d);
+      const drawX = Math.round(d.x - d.padX);
+      const drawY = Math.round(d.y + d.strokePad - d.padY);
+      ctx.drawImage(d.sprite, drawX, drawY, d.spriteW, d.spriteH);
     },
 
     spawnSelf(text, color = "#FFFFFF") {
@@ -1520,13 +1681,6 @@
       if (this.viewW <= 0 || this.viewH <= 0) this.resize();
       ctx.clearRect(0, 0, this.viewW, this.viewH);
 
-      ctx.save();
-      ctx.globalAlpha = this.opacity;
-      ctx.textBaseline = "top";
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      ctx.miterLimit = 2;
-
       for (let i = this.activeScroll.length - 1; i >= 0; i--) {
         const d = this.activeScroll[i];
         if (playing) d.x -= d.speed * dt * (video.playbackRate || 1);
@@ -1547,16 +1701,22 @@
         this.drawItem(f);
       }
 
-      ctx.restore();
       this.canvasHasContent = this.activeScroll.length > 0 || this.activeFixed.length > 0;
     }
   };
 
-  dmEngine.resize();
-  if (typeof ResizeObserver !== "undefined") {
-    new ResizeObserver(() => dmEngine.resize()).observe(stage);
+  dmEngine.syncOpacity();
+
+  function onStageResize() {
+    syncResponsiveControls();
+    dmEngine.resize();
   }
-  window.addEventListener("resize", () => dmEngine.resize());
+
+  onStageResize();
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(onStageResize).observe(stage);
+  }
+  window.addEventListener("resize", onStageResize);
   requestAnimationFrame((t) => dmEngine.tick(t));
 
   // =========================================================================
@@ -1600,12 +1760,17 @@
     video.pause();
     video.removeAttribute("src");
     video.load();
+    lastReportedVideoW = 0;
+    lastReportedVideoH = 0;
   }
 
   function applyCommonPayloadUI(payload) {
     videoTitle.textContent = payload.title || "";
     audioTitle.textContent = payload.title || "纯音频播放中";
     if (payload.coverUrl) audioCover.src = payload.coverUrl;
+    if (dmComposeInput) {
+      dmComposeInput.placeholder = isLiveMode ? "发条直播弹幕（回车发送）..." : "发条友善弹幕见证当下...";
+    }
 
     if (payload.settings) {
       video.volume = clamp(payload.settings.volume ?? 0.85, 0, 1);
@@ -1617,6 +1782,8 @@
       dmEngine.scale = payload.settings.danmakuScale ?? 1.0;
       dmEngine.areaRatio = payload.settings.danmakuArea ?? 0.65;
       dmEngine.strokeMode = payload.settings.danmakuStroke || localStorage.getItem("bilidesk_dm_stroke") || "heavy";
+      dmEngine.syncOpacity();
+      dmEngine.rebuildSprites();
       btnDanmaku.classList.toggle("active", dmEngine.enabled);
       dmEnabled.checked = dmEngine.enabled;
       dmOpacity.value = String(dmEngine.opacity);
@@ -1702,9 +1869,17 @@
 
   video.addEventListener("play", syncPlayState);
   video.addEventListener("pause", syncPlayState);
+  video.addEventListener("loadedmetadata", reportVideoDimensions);
+  video.addEventListener("resize", reportVideoDimensions);
   video.addEventListener("waiting", () => showLoading(true, "正在缓冲..."));
-  video.addEventListener("playing", () => showLoading(false));
-  video.addEventListener("canplay", () => showLoading(false));
+  video.addEventListener("playing", () => {
+    showLoading(false);
+    reportVideoDimensions();
+  });
+  video.addEventListener("canplay", () => {
+    showLoading(false);
+    reportVideoDimensions();
+  });
   video.addEventListener("ended", () => {
     wakeHud();
     postToHost("ended");
@@ -1906,20 +2081,20 @@
   dmOpacity.addEventListener("input", () => {
     dmEngine.opacity = parseFloat(dmOpacity.value);
     if (dmOpacityVal) dmOpacityVal.textContent = `${Math.round(dmEngine.opacity * 100)}%`;
-    dmEngine.needsStaticRedraw = true;
+    dmEngine.syncOpacity();
     postToHost("settingsChanged", { danmakuOpacity: dmEngine.opacity });
   });
   dmScale.addEventListener("input", () => {
     dmEngine.scale = parseFloat(dmScale.value);
     if (dmScaleVal) dmScaleVal.textContent = `${dmEngine.scale.toFixed(1)}x`;
-    dmEngine.needsStaticRedraw = true;
+    dmEngine.rebuildSprites();
     postToHost("settingsChanged", { danmakuScale: dmEngine.scale });
   });
   if (dmStroke) {
     dmStroke.addEventListener("change", () => {
       dmEngine.strokeMode = dmStroke.value || "heavy";
       try { localStorage.setItem("bilidesk_dm_stroke", dmEngine.strokeMode); } catch {}
-      dmEngine.needsStaticRedraw = true;
+      dmEngine.rebuildSprites();
       postToHost("settingsChanged", { danmakuStroke: dmEngine.strokeMode });
     });
   }
@@ -1927,6 +2102,58 @@
     dmEngine.areaRatio = parseFloat(dmArea.value);
     postToHost("settingsChanged", { danmakuArea: dmEngine.areaRatio });
   });
+
+  // Integrated HUD danmaku composer (works in windowed, portrait & fullscreen modes)
+  function setDmSendingState(sending) {
+    isSendingDanmaku = sending;
+    if (btnDmSend) btnDmSend.disabled = sending;
+    if (dmComposeInput) dmComposeInput.readOnly = sending;
+  }
+
+  if (btnDmComposeToggle && dmComposeForm && dmComposeInput) {
+    btnDmComposeToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = !stage.classList.contains("dm-pop-open");
+      closeAllMenus();
+      if (willOpen) {
+        stage.classList.add("dm-pop-open");
+        wakeHud();
+        dmComposeInput.focus();
+      }
+    });
+
+    dmComposeInput.addEventListener("focus", () => {
+      isTypingDanmaku = true;
+      wakeHud();
+    });
+
+    dmComposeInput.addEventListener("blur", () => {
+      isTypingDanmaku = false;
+      wakeHud();
+    });
+
+    dmComposeInput.addEventListener("keydown", (e) => {
+      if (e.code === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        dmComposeInput.blur();
+        stage.classList.remove("dm-pop-open");
+        wakeHud();
+      }
+    });
+
+    dmComposeForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (isSendingDanmaku) return;
+      const text = dmComposeInput.value.trim();
+      if (!text) return;
+      const requestId = ++dmSendReqSeq;
+      setDmSendingState(true);
+      clearTimeout(dmSendResetTimer);
+      dmSendResetTimer = setTimeout(() => setDmSendingState(false), 10000);
+      postToHost("sendDanmaku", { text, requestId, currentTime: video.currentTime || 0 });
+    });
+  }
 
   btnAudioOnly.addEventListener("click", () => {
     audioOnlyMode = !audioOnlyMode;
@@ -1969,7 +2196,9 @@
   btnFullscreen.addEventListener("click", () => postToHost("toggleFullscreen"));
 
   document.addEventListener("click", (e) => {
-    if (!e.target.closest(".popover-anchor")) closeAllMenus();
+    if (!e.target.closest(".popover-anchor") && !e.target.closest("#dmComposerWrap")) {
+      closeAllMenus();
+    }
   });
 
   // Keyboard shortcuts
@@ -2091,6 +2320,17 @@
           break;
         case "appendLocalDanmaku":
           dmEngine.spawnSelf(msg.text, msg.color || "#FFFFFF");
+          break;
+        case "danmakuSendResult":
+          clearTimeout(dmSendResetTimer);
+          setDmSendingState(false);
+          if (msg.ok) {
+            if (dmComposeInput) dmComposeInput.value = "";
+            stage.classList.remove("dm-pop-open");
+            showOsd(msg.message || "弹幕已发送");
+          } else if (msg.message) {
+            showOsd(msg.message);
+          }
           break;
         case "setMiniMode":
           stage.classList.toggle("mini-mode", Boolean(msg.enabled));

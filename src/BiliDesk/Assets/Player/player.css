@@ -180,6 +180,7 @@ video {
 
 .stage.mini-mode .top-bar,
 .stage.mini-mode .hide-in-mini,
+.stage.mini-mode #dmComposerWrap,
 .stage.mini-mode #btnAudioOnly,
 .stage.mini-mode #btnSpeed,
 .stage.mini-mode #btnQuality,
@@ -352,6 +353,153 @@ video {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
+}
+
+.ctrl-center {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.dm-toggle-btn {
+  display: none;
+  white-space: nowrap;
+}
+
+.dm-compose-form {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 300px;
+  min-width: 145px;
+  height: 30px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+
+.dm-compose-form:focus-within {
+  background: rgba(15, 17, 25, 0.94);
+  border-color: rgba(251, 114, 153, 0.78);
+  box-shadow: 0 0 0 2px rgba(251, 114, 153, 0.18);
+}
+
+#dmComposeInput {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #f4f6fb;
+  font-size: 12px;
+  padding: 0 8px 0 12px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#dmComposeInput::placeholder {
+  color: rgba(226, 232, 245, 0.56);
+}
+
+.dm-send-btn {
+  flex-shrink: 0;
+  height: 100%;
+  padding: 0 12px;
+  border: none;
+  background: #fb7299;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, opacity 0.15s;
+}
+
+.dm-send-btn:hover:not(:disabled) {
+  background: #ff85a8;
+}
+
+.dm-send-btn:disabled {
+  opacity: 0.48;
+  cursor: default;
+}
+
+.stage.fullscreen-mode .dm-compose-form {
+  max-width: 420px;
+  height: 32px;
+  border-radius: 16px;
+}
+
+/* Compact controls for narrower or portrait stages */
+.stage.compact-controls .dm-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+}
+
+.stage.compact-controls .dm-compose-form {
+  display: none;
+}
+
+.stage.compact-controls.dm-pop-open .dm-compose-form {
+  display: flex;
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 58px;
+  max-width: none;
+  min-width: 0;
+  height: 36px;
+  border-radius: 18px;
+  background: rgba(15, 17, 25, 0.96);
+  border-color: rgba(251, 114, 153, 0.65);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58);
+  z-index: 32;
+}
+
+.stage.ultra-compact-controls .controls {
+  padding: 22px 10px 10px;
+}
+
+.stage.ultra-compact-controls .ctrl-row {
+  gap: 4px;
+}
+
+.stage.ultra-compact-controls .ctrl-left,
+.stage.ultra-compact-controls .ctrl-right {
+  gap: 3px;
+}
+
+.stage.ultra-compact-controls .volume-group input,
+.stage.ultra-compact-controls #btnAudioOnly {
+  display: none;
+}
+
+.stage.ultra-compact-controls .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.stage.ultra-compact-controls .icon-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.stage.ultra-compact-controls .pill-btn {
+  height: 27px;
+  padding: 0 8px;
+  font-size: 11.2px;
+}
+
+.stage.ultra-compact-controls .time-display {
+  font-size: 11px;
+  margin: 0 2px;
 }
 
 .icon-btn {

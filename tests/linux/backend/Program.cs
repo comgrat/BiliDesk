@@ -126,6 +126,57 @@ var live = Json(playback.Live(new LivePlayInfo
 Check(live.GetProperty("liveStreams").GetArrayLength() == 2, "HLS filtering");
 Check(live.GetProperty("liveStreams")[0].GetProperty("rawUrl").GetString() == "https://cdn.example/c", "live AVC preferred");
 Check(live.GetProperty("currentQuality").GetInt32() == 10000, "live quality");
+
+// Verify offline VideoDetail parsing: rotated portrait dimension + UGC collection (合集) + multi-P pages
+api.ApplySession(new BiliSession { Cookies = { ["buvid3"] = "offline" } });
+transport.GetResponse = """
+{
+  "code": 0,
+  "data": {
+    "aid": 999,
+    "bvid": "BV1GJ411x7h7",
+    "cid": 1001,
+    "title": "竖屏合集测试",
+    "desc": "简介文本",
+    "duration": 90,
+    "dimension": { "width": 1920, "height": 1080, "rotate": 1 },
+    "pages": [
+      { "cid": 1001, "page": 1, "part": "P1", "duration": 45, "dimension": { "width": 1920, "height": 1080, "rotate": 1 } },
+      { "cid": 1002, "page": 2, "part": "P2", "duration": 45, "dimension": { "width": 1080, "height": 1920, "rotate": 0 } }
+    ],
+    "ugc_season": {
+      "id": 777,
+      "title": "开发日志合集",
+      "ep_count": 2,
+      "sections": [
+        {
+          "id": 1,
+          "title": "正片",
+          "episodes": [
+            { "id": 10, "aid": 999, "cid": 1001, "bvid": "BV1GJ411x7h7", "title": "第1期", "arc": { "duration": 90 } },
+            { "id": 11, "aid": 1000, "cid": 2001, "bvid": "BV1xx411c7mD", "title": "第2期", "arc": { "duration": 120 } }
+          ]
+        }
+      ]
+    }
+  }
+}
+""";
+var parsedDetail = await Call("GetVideoDetail", new { bvidOrAid = "BV1GJ411x7h7" });
+Check(parsedDetail.GetProperty("dimensionWidth").GetInt32() == 1080
+      && parsedDetail.GetProperty("dimensionHeight").GetInt32() == 1920,
+    "rotated portrait dimension swaps width and height");
+Check(parsedDetail.GetProperty("pages").GetArrayLength() == 2
+      && parsedDetail.GetProperty("pages")[0].GetProperty("dimensionWidth").GetInt32() == 1080,
+    "page dimensions parsed with rotation");
+var collection = parsedDetail.GetProperty("collection");
+Check(collection.GetProperty("title").GetString() == "开发日志合集"
+      && collection.GetProperty("sections")[0].GetProperty("episodes").GetArrayLength() == 2
+      && collection.GetProperty("sections")[0].GetProperty("episodes")[1].GetProperty("bvid").GetString() == "BV1xx411c7mD",
+    "UGC season collection parsed cleanly");
+transport.GetResponse = null;
+api.ClearCookies();
+
 Console.WriteLine($"{passed} backend checks passed");
 
 sealed class FixtureTransport : HttpMessageHandler
@@ -135,13 +186,18 @@ sealed class FixtureTransport : HttpMessageHandler
     public System.Collections.Specialized.NameValueCollection Form { get; private set; } = new();
     public string Response { get; set; } =
         """{"code":0,"data":{"rpid":9007199254740999,"like":true,"coin":false,"fav":true}}""";
+    public string? GetResponse { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         Calls++;
+        Path = request.RequestUri!.AbsolutePath;
+        if (request.Method == HttpMethod.Get && GetResponse is not null)
+        {
+            return new HttpResponseMessage { Content = new StringContent(GetResponse) };
+        }
         if (request.Method != HttpMethod.Post || request.Content is null)
             throw new InvalidOperationException("Expected a form POST");
-        Path = request.RequestUri!.AbsolutePath;
         Form = System.Web.HttpUtility.ParseQueryString(await request.Content.ReadAsStringAsync(ct));
         return new HttpResponseMessage { Content = new StringContent(Response) };
     }

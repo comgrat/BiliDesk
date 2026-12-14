@@ -1,57 +1,132 @@
-/* YouTube Watch Page + Bilibili Fusion Layout (matches Windows PlayerView & LivePlayerView). */
-/* The player frame remains mounted across watch, theater, fullscreen and floating modes. */
+/* Adaptive Real-Aspect Watch Layout + Customizable Modules (matches Windows PlayerView & LivePlayerView). */
+/* The player frame remains mounted across watch, portrait 3-column, fullscreen, mini and 320x180 floating modes. */
 #player {
   container: player / inline-size;
-  --watch-width: clamp(310px, 31cqw, 372px);
-  --watch-pad-l: clamp(12px, 1.6cqw, 20px);
-  --watch-pad-r: clamp(12px, 1.4cqw, 18px);
 }
 #player .watch-layout {
-  display: flex; height: 100%; overflow: hidden; background: var(--bg);
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
 }
 #player .watch-primary {
-  flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0;
-  overflow: hidden; background: var(--bg); container: cinema / inline-size;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+  container: cinema / inline-size;
 }
 #player .watch-main {
-  flex-shrink: 0; display: flex; flex-direction: column; min-width: 0;
-  padding: 14px var(--watch-pad-r) 0 var(--watch-pad-l); background: var(--bg);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  padding: 12px 14px 0 16px;
+  background: var(--bg);
 }
 #player .watch-stage {
-  position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 56vh; min-height: 180px;
-  background: #050608; border-radius: 12px 12px 0 0; overflow: hidden; flex-shrink: 0;
-}
-#player .watch-layout.is-live .watch-stage {
-  max-height: 62vh; border-radius: 12px;
+  position: relative;
+  width: var(--stage-w, 100%);
+  height: var(--stage-h, auto);
+  aspect-ratio: var(--stage-aspect, 16 / 9);
+  background: #050608;
+  border-radius: 12px;
+  overflow: hidden;
+  flex-shrink: 0;
 }
 #player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
 
-/* Scrollable YouTube Below-Video Column (Title -> Channel -> Pills -> Description -> Comments) */
+/* Scrollable Bottom Column (Compact 2-Row Header -> Bottom Modules) */
 #player .watch-below {
-  flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin;
-  padding: 14px var(--watch-pad-r) 28px var(--watch-pad-l);
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: 10px 14px 22px 16px;
 }
+
+/* Right Dynamic Sidebar / Live Chat */
 #player .watch-side {
-  flex: 0 0 var(--watch-width); display: flex; flex-direction: column; min-width: 0; min-height: 0;
-  background: var(--bg); border-left: 1px solid var(--line);
+  flex: 0 0 var(--side-w, 348px);
+  width: var(--side-w, 348px);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+  border-left: 1px solid var(--line);
 }
 #player .watch-layout.is-live .watch-side {
-  margin: 14px 16px 14px 0; border-radius: 12px; border: 1px solid var(--line);
-  background: var(--sidebar); overflow: hidden;
+  margin: 12px 14px 12px 0;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--sidebar);
+  overflow: hidden;
+}
+
+/* Portrait 3-Column Layout: Left (.watch-below) | Center (.watch-main) | Right (.watch-side) */
+#player .watch-layout.portrait-mode {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+}
+#player .watch-layout.portrait-mode .watch-primary {
+  display: contents;
+}
+#player .watch-layout.portrait-mode .watch-below {
+  order: 1;
+  flex: 0 0 var(--left-w, 310px);
+  width: var(--left-w, 310px);
+  height: 100%;
+  border-right: 1px solid var(--line);
+  padding: 14px 14px 22px;
+}
+#player .watch-layout.portrait-mode .watch-main {
+  order: 2;
+  flex: 1 1 auto;
+  height: 100%;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#player .watch-layout.portrait-mode .watch-side {
+  order: 3;
 }
 
 /* Collapse all chrome cleanly in mini, fullscreen and 320x180 floating preview modes */
-:is(.mini,.fullscreen) #player :is(.watch-side,.watch-below,.watch-main > .watch-form),
-#player.floating :is(.watch-side,.watch-below,.watch-main > .watch-form) { display: none }
+:is(.mini,.fullscreen) #player :is(.watch-side,.watch-below),
+#player.floating :is(.watch-side,.watch-below) { display: none !important }
 
+:is(.mini,.fullscreen) #player .watch-layout.portrait-mode .watch-primary,
+#player.floating .watch-layout.portrait-mode .watch-primary {
+  display: flex !important;
+}
 :is(.mini,.fullscreen) #player .watch-main,
 #player.floating .watch-main {
-  flex: 1; height: 100%; min-height: 0; padding: 0;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  padding: 0 !important;
 }
 :is(.mini,.fullscreen) #player .watch-stage,
 #player.floating .watch-stage {
-  flex: 1; width: 100%; height: 100%; max-height: none; min-height: 0;
-  aspect-ratio: auto; border-radius: 0;
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  aspect-ratio: auto !important;
+  border-radius: 0 !important;
 }
 
 #floatBar { display: none }
@@ -81,89 +156,92 @@ body:not(.mini,.fullscreen) #player.floating #floatBar {
 #player .watch-status:empty, #player .watch-preview:empty { display: none }
 #player .watch-status button { margin-left: 10px }
 #player small { font-size: 11.5px; color: var(--secondary); font-weight: 400 }
-#player button { font-size: 12.5px; padding: 7px 12px; gap: 6px; flex-shrink: 0; border-radius: 10px }
+#player button { font-size: 12px; padding: 6px 12px; gap: 5px; flex-shrink: 0; border-radius: 10px }
 #player button:focus-visible { outline-offset: -2px }
-#player svg { width: 14px; height: 14px; fill: currentColor; flex-shrink: 0 }
+#player svg { width: 13.5px; height: 13.5px; fill: currentColor; flex-shrink: 0 }
 #player .watch-ellipsis { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
 #player .watch-avatar {
-  width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0; background: var(--hover); object-fit: cover;
+  width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0; background: var(--hover); object-fit: cover;
 }
 
-/* Attached Bilibili Danmaku Bar (fused directly beneath 16:9 video card) & Composer Forms */
+/* Composer Forms (Comments & Live Chat) */
 #player .watch-form {
-  display: flex; align-items: center; flex-shrink: 0; gap: 8px; padding: 9px 12px; margin: 0;
+  display: flex; align-items: center; flex-shrink: 0; gap: 7px; padding: 9px 12px; margin: 0;
   background: var(--surface); color: var(--secondary); font-size: 12px; border-top: 1px solid var(--line);
 }
-#player .watch-main > .watch-form {
-  padding: 8px 14px; border: 1px solid var(--line); border-top: none;
-  border-radius: 0 0 12px 12px; background: var(--surface);
-}
-#player .watch-dm-badge {
-  padding: 4px 9px; border-radius: 8px; background: var(--input); color: var(--secondary);
-  font-size: 11.5px; white-space: nowrap; flex-shrink: 0;
-}
 #player .watch-form input {
-  padding: 6px 12px; flex: 1; font-size: 12.5px; color: var(--text); border-radius: 16px;
+  padding: 6px 11px; flex: 1; font-size: 12.4px; color: var(--text); border-radius: 14px;
 }
-#player .watch-form button { padding: 6px 15px; font-size: 12px; border-radius: 16px }
+#player .watch-form button { padding: 6px 14px; font-size: 12px; border-radius: 14px }
 
-/* 1. Big Breathable YouTube Title */
+/* Compact 2-Row Video Info Header */
 #player .watch-info:empty { display: none }
-#player .watch-title-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0 }
+#player .watch-header-row1 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-width: 0;
+}
+#player .watch-title-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; flex: 1 1 auto }
 #player .watch-title {
-  font-size: 19px; line-height: 1.38; font-weight: 700; color: var(--text);
+  font-size: 17px; line-height: 1.36; font-weight: 700; color: var(--text);
   overflow-wrap: anywhere; display: block;
 }
 #player .watch-live-pill {
-  display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; margin-top: 3px;
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; margin-top: 2px;
   border-radius: 6px; background: var(--soft); border: 1px solid var(--accent); color: var(--accent);
-  font-size: 11.5px; font-weight: 600; flex-shrink: 0;
+  font-size: 11px; font-weight: 600; flex-shrink: 0;
 }
 #player .watch-live-pill::before {
   content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
 }
-
-/* 2. YouTube Channel Bar (40px Avatar + Name + Pill Follow | Mini & Sidebar Toggles) */
-#player .watch-channel {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  flex-wrap: wrap; margin-top: 12px;
+#player .watch-channel-left {
+  display: flex; align-items: center; gap: 10px; min-width: 0; flex-shrink: 0;
 }
-#player .watch-channel-left { display: flex; align-items: center; gap: 14px; min-width: 0; flex-wrap: wrap }
-#player .watch-channel-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0 }
 #player .watch-owner {
-  min-width: 0; padding: 0; gap: 11px; border: none; background: transparent;
-  justify-content: flex-start; text-align: left; font-size: 14.5px; font-weight: 600;
+  min-width: 0; padding: 0; gap: 8px; border: none; background: transparent;
+  justify-content: flex-start; text-align: left; font-size: 13.2px; font-weight: 600; max-width: 210px;
 }
 #player .watch-owner:enabled:hover { color: var(--accent); background: transparent }
 #player .watch-owner:disabled { opacity: 1 }
-#player .watch-owner .watch-avatar { width: 40px; height: 40px }
 #player .watch-owner-meta { display: flex; flex-direction: column; min-width: 0; gap: 1px }
-#player .watch-owner-meta small { font-size: 11.5px; color: var(--muted) }
+#player .watch-owner-meta small { font-size: 10.8px; color: var(--muted) }
 
 #player [data-action=follow] {
   background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600;
-  padding: 7px 16px; border-radius: 18px; font-size: 12.5px;
+  padding: 5.5px 13px; border-radius: 16px; font-size: 12px;
 }
 #player [data-action=follow][aria-pressed=true] {
   background: var(--hover); border-color: var(--line); color: var(--secondary); font-weight: 500;
 }
-#player .watch-channel-tools button {
-  padding: 6px 12px; border-radius: 18px; font-size: 12px;
+
+/* Row 2: Engagement Pills (Left) + Window Controls (Right) */
+#player .watch-header-row2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 9px;
 }
+#player .watch-engage {
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0;
+}
+#player .watch-channel-tools {
+  display: flex; align-items: center; gap: 6px; flex-shrink: 0; margin-left: auto;
+}
+#player .watch-engage button,
+#player .watch-channel-tools button {
+  border-radius: 16px; padding: 5.5px 12px; font-size: 12px;
+}
+#player .watch-engage button svg,
 #player .watch-channel-tools svg { color: var(--secondary) }
+
 #player [data-action=sidebar][aria-pressed=true] {
   background: var(--soft); border-color: var(--accent); color: var(--accent); font-weight: 600;
 }
 #player [data-action=sidebar][aria-pressed=true] svg { color: var(--accent) }
-
-/* 3. YouTube-Style Rounded Pill Row with Bilibili Active Color Distinction */
-#player .watch-engage {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px;
-}
-#player .watch-engage button {
-  border-radius: 18px; padding: 7px 14px; font-size: 12.5px;
-}
-#player .watch-engage button svg { color: var(--secondary) }
 
 #player [data-action=like][aria-pressed=true] {
   background: var(--soft); border-color: var(--accent); color: var(--accent); font-weight: 600;
@@ -191,40 +269,50 @@ body:not(.mini,.fullscreen) #player.floating #floatBar {
 }
 #player [data-action=triple][aria-pressed=true] svg { color: var(--accent) }
 
+/* Portrait Left Column header stacking */
+#player .watch-layout.portrait-mode .watch-header-row1 {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+}
+#player .watch-layout.portrait-mode .watch-title { font-size: 15.8px }
+#player .watch-layout.portrait-mode .watch-channel-tools { margin-left: 0 }
+
 /* Inline Drawers (Favorite Picker / Share Drawer) */
 #player :is(.watch-picker,.watch-share) {
-  border-radius: 12px; margin-top: 10px; background: var(--raised); padding: 12px 14px;
+  border-radius: 12px; margin-top: 8px; background: var(--raised); padding: 11px 13px;
   border: 1px solid var(--line); overflow-wrap: anywhere;
 }
 #player .watch-picker { border-color: var(--gold) }
 #player .watch-share { border-color: var(--accent) }
 #player .watch-drawer-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px;
 }
 #player .watch-drawer-head strong { display: inline-flex; align-items: center; gap: 6px; font-size: 13px }
 #player .watch-drawer-head strong svg { color: var(--accent) }
-#player .watch-drawer-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+#player .watch-drawer-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap }
 #player .watch-picker-grid { display: flex; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 10px }
 #player .watch-picker label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px }
 
-/* 4. YouTube-Style Rounded Description / Live Info Card */
+/* Description Card Module */
+#player .watch-desc-slot { margin-top: 8px }
 #player .watch-desc-card {
-  margin-top: 12px; padding: 12px 14px; border-radius: 12px;
+  padding: 11px 13px; border-radius: 12px;
   background: var(--surface); border: 1px solid var(--line);
 }
 #player .watch-desc-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
 }
 #player .watch-desc-meta {
-  font-size: 12.5px; font-weight: 600; color: var(--text); min-width: 0;
+  font-size: 12.2px; font-weight: 600; color: var(--text); min-width: 0;
 }
 #player [data-action=description] {
   border: none; background: transparent; padding: 2px 6px; border-radius: 6px;
-  font-size: 12px; font-weight: 600; color: var(--accent);
+  font-size: 11.8px; font-weight: 600; color: var(--accent);
 }
 #player [data-action=description]:hover { background: var(--soft) }
 #player .watch-desc-body {
-  margin: 6px 0 0; font-size: 12.8px; line-height: 1.62; color: var(--secondary);
+  margin: 6px 0 0; font-size: 12.6px; line-height: 1.6; color: var(--secondary);
   white-space: pre-line; overflow-wrap: anywhere; user-select: text;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
@@ -233,124 +321,167 @@ body:not(.mini,.fullscreen) #player.floating #floatBar {
 }
 #player .watch-desc-body:empty { display: none }
 
-/* 5. Full-Width YouTube-Style Comments Section Below Video */
-#player .watch-comments {
-  margin-top: 22px; padding: 0; overflow: visible;
-}
-#player :is(.watch-discussion,.watch-thread,.watch-thread-list) {
-  display: flex; flex-direction: column;
-}
-#player .watch-comments-head {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px;
-}
-#player .watch-comments-title {
-  border: none; background: transparent; padding: 0; font-size: 16.5px; font-weight: 700;
-  color: var(--text); border-radius: 6px;
-}
-#player .watch-comments-title:hover { color: var(--accent); background: transparent }
-#player .watch-comments-count { font-size: 13px; color: var(--muted); margin-right: 8px }
-#player .watch-order { display: flex; gap: 4px }
-#player .watch-order button, #player .watch-back {
-  border: none; color: var(--secondary); background: transparent; padding: 5px 10px; font-size: 12px;
-}
-#player .watch-order button[aria-pressed=true] {
-  background: var(--soft); color: var(--accent); font-weight: 600;
-}
-#player .watch-back { justify-content: start; font-size: 14px; font-weight: 600; padding: 4px 8px 10px 2px }
-
-#player .watch-fields { margin-bottom: 14px }
-#player .watch-fields .watch-form {
-  border: none; background: transparent; padding: 0;
-}
-#player .watch-fields .watch-form input {
-  border-radius: 10px; padding: 8px 12px; font-size: 12.8px;
-}
-#player .watch-fields .watch-form button {
-  border-radius: 10px; padding: 8px 16px; font-size: 12.5px;
-}
-#player .watch-reply-target {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 6px 10px; margin-bottom: 8px; border-radius: 8px;
-  background: var(--soft); font-size: 12px; font-weight: 600; color: var(--accent);
-}
-#player .watch-comment-feed { overflow: visible; padding: 0 }
-#player .watch-thread-root {
-  background: var(--raised); border: 1px solid var(--accent); border-radius: 12px;
-  padding: 12px 14px; margin-bottom: 12px;
-}
-#player .watch-thread-root .watch-comment-body { border-bottom: none; padding: 0 }
-#player .watch-thread-label {
-  display: block; margin: 4px 0 8px; font-size: 12px; color: var(--muted);
-}
-#player .watch-comment-body { border-bottom: 1px solid var(--line); padding: 13px 2px }
-#player .watch-replies > .watch-comment-body:first-child { padding-top: 4px }
-#player .watch-author-line, #player .watch-comment-actions { display: flex; align-items: center; gap: 10px }
-#player .watch-author-line img { width: 34px; height: 34px }
-#player .watch-comment-by { min-width: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap }
-#player .watch-comment-by small { font-size: 11.5px; color: var(--muted) }
-#player :is(.watch-comment-body,.watch-reply-target) button {
-  border: 0; background: transparent; color: var(--secondary); padding: 3px 6px; font-size: 11.5px;
-}
-#player .watch-like[aria-pressed=true] { color: var(--accent) }
-#player .watch-comment-body .watch-author {
-  color: var(--text); font-weight: 600; padding: 0; font-size: 13px; overflow-wrap: anywhere;
-}
-#player .watch-comment-body .watch-author:hover { color: var(--accent) }
-#player .watch-comment-body p {
-  white-space: pre-wrap; margin: 7px 0 6px 44px; font-size: 13.2px; line-height: 1.62; user-select: text;
-}
-#player .watch-comment-actions { margin-left: 40px }
-#player .watch-preview {
-  background: var(--surface); margin: 8px 0 0 44px; border-radius: 10px;
-  padding: 9px 12px; font-size: 12.3px; user-select: text;
-}
-#player .watch-preview > div { margin-bottom: 5px; line-height: 1.55 }
-#player .watch-preview .watch-expand { color: var(--cyan); padding-left: 0; font-weight: 600 }
-#player .watch-more { display: flex; margin: 14px auto 4px; padding: 7px 20px }
-
-/* Right YouTube Sidebar: Filter Chips + Up-Next / Playlist / Danmaku */
+/* Dynamic Module Tab Bars (Side + optional Bottom) */
 #player .watch-tabs {
-  display: flex; flex-shrink: 0; padding: 14px 14px 10px;
+  display: flex; flex-shrink: 0; padding: 12px 12px 8px;
+}
+#player .watch-bottom-tabs {
+  margin-top: 12px; padding: 0 0 10px;
 }
 #player .watch-tabs-track {
-  display: flex; gap: 7px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+  display: flex; gap: 6px; flex-wrap: wrap;
 }
 #player .watch-tabs button {
-  font-size: 12.5px; padding: 6px 13px; border-radius: 8px;
+  font-size: 12.2px; padding: 5.5px 12px; border-radius: 8px;
   background: var(--surface); color: var(--secondary); border: 1px solid var(--line);
 }
 #player .watch-tabs button:hover { color: var(--text); background: var(--hover) }
 #player .watch-tabs button[aria-pressed=true] {
   background: var(--soft); border-color: var(--accent); color: var(--accent); font-weight: 600;
 }
-#player :is(.watch-panel,.watch-chat) {
-  flex: 1; min-height: 0; overflow-y: auto; padding: 4px 12px 14px;
+#player .watch-side-body {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 12px 18px;
   scrollbar-width: thin; overflow-wrap: anywhere;
 }
-#player .watch-danmaku > small {
-  display: block; margin: 0 0 8px; padding: 6px 10px; border-radius: 8px;
-  background: var(--surface); color: var(--muted);
+#player .watch-bottom-feed {
+  margin-top: 12px;
+}
+
+/* Comments Module (adapts cleanly to both Side and Bottom) */
+#player .watch-comments { padding: 0; overflow: visible }
+#player :is(.watch-discussion,.watch-thread,.watch-thread-list) {
+  display: flex; flex-direction: column;
+}
+#player .watch-comments-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
+}
+#player .watch-comments-title {
+  border: none; background: transparent; padding: 0; font-size: 15.5px; font-weight: 700;
+  color: var(--text); border-radius: 6px;
+}
+#player .watch-comments-title:hover { color: var(--accent); background: transparent }
+#player .watch-comments-count { font-size: 12.5px; color: var(--muted); margin-right: 6px }
+#player .watch-order { display: flex; gap: 4px }
+#player .watch-order button, #player .watch-back {
+  border: none; color: var(--secondary); background: transparent; padding: 4px 9px; font-size: 11.8px;
+}
+#player .watch-order button[aria-pressed=true] {
+  background: var(--soft); color: var(--accent); font-weight: 600;
+}
+#player .watch-back { justify-content: start; font-size: 13.8px; font-weight: 600; padding: 4px 8px 10px 2px }
+
+#player .watch-fields { margin-bottom: 12px }
+#player .watch-fields .watch-form {
+  border: none; background: transparent; padding: 0;
+}
+#player .watch-fields .watch-form input {
+  border-radius: 10px; padding: 7px 11px; font-size: 12.5px;
+}
+#player .watch-fields .watch-form button {
+  border-radius: 10px; padding: 7px 14px; font-size: 12.2px;
+}
+#player .watch-reply-target {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 5px 10px; margin-bottom: 8px; border-radius: 8px;
+  background: var(--soft); font-size: 12px; font-weight: 600; color: var(--accent);
+}
+#player .watch-comment-feed { overflow: visible; padding: 0 }
+#player .watch-thread-root {
+  background: var(--raised); border: 1px solid var(--accent); border-radius: 11px;
+  padding: 11px 12px; margin-bottom: 12px;
+}
+#player .watch-thread-root .watch-comment-body { border-bottom: none; padding: 0 }
+#player .watch-thread-label {
+  display: block; margin: 4px 0 8px; font-size: 12px; color: var(--muted);
+}
+#player .watch-comment-body { border-bottom: 1px solid var(--line); padding: 11px 2px }
+#player .watch-replies > .watch-comment-body:first-child { padding-top: 4px }
+#player .watch-author-line, #player .watch-comment-actions { display: flex; align-items: center; gap: 9px }
+#player .watch-author-line img { width: 32px; height: 32px }
+#player .watch-comment-by { min-width: 0; display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap }
+#player .watch-comment-by small { font-size: 11.2px; color: var(--muted) }
+#player :is(.watch-comment-body,.watch-reply-target) button {
+  border: 0; background: transparent; color: var(--secondary); padding: 3px 6px; font-size: 11.2px;
+}
+#player .watch-like[aria-pressed=true] { color: var(--accent) }
+#player .watch-comment-body .watch-author {
+  color: var(--text); font-weight: 600; padding: 0; font-size: 12.8px; overflow-wrap: anywhere;
+}
+#player .watch-comment-body .watch-author:hover { color: var(--accent) }
+#player .watch-comment-body p {
+  white-space: pre-wrap; margin: 6px 0 5px 41px; font-size: 13px; line-height: 1.58; user-select: text;
+}
+#player .watch-comment-actions { margin-left: 37px }
+#player .watch-preview {
+  background: var(--surface); margin: 7px 0 0 41px; border-radius: 9px;
+  padding: 8px 10px; font-size: 12px; user-select: text;
+}
+#player .watch-preview > div { margin-bottom: 4px; line-height: 1.52 }
+#player .watch-preview .watch-expand { color: var(--cyan); padding-left: 0; font-weight: 600 }
+#player .watch-more { display: flex; margin: 12px auto 4px; padding: 7px 20px }
+
+/* Compact comment indentation inside narrower side/left columns */
+#player .watch-side .watch-comment-body p,
+#player .watch-side .watch-comment-actions,
+#player .watch-side .watch-preview,
+#player .watch-layout.portrait-mode .watch-below .watch-comment-body p,
+#player .watch-layout.portrait-mode .watch-below .watch-comment-actions,
+#player .watch-layout.portrait-mode .watch-below .watch-preview {
+  margin-left: 0;
+}
+
+/* Playlist (Multi-P + UGC Collection) & Danmaku List */
+#player .watch-section-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  margin: 0 2px 8px;
+}
+#player .watch-section-head strong { font-size: 13px; color: var(--text) }
+#player .watch-collection-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 9px 11px; margin: 4px 0 8px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--line);
+}
+#player .watch-collection-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px }
+#player .watch-collection-meta strong { font-size: 13px }
+#player .watch-collection-badge {
+  flex-shrink: 0; padding: 2px 7px; border-radius: 6px;
+  background: var(--cyan-soft); color: var(--cyan); font-size: 11px; font-weight: 600;
+}
+#player .watch-dm-header {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 10px; margin-bottom: 8px; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--line);
+}
+#player .watch-dm-badge {
+  padding: 2px 8px; border-radius: 6px; background: var(--soft); color: var(--accent);
+  font-size: 11.5px; font-weight: 600; white-space: nowrap; flex-shrink: 0;
 }
 #player :is(.watch-part,.watch-dm,.watch-related-entry) {
-  width: 100%; text-align: left; gap: 10px; justify-content: start;
-  margin-bottom: 7px; padding: 9px 11px; font-weight: 400;
+  width: 100%; text-align: left; gap: 9px; justify-content: start;
+  margin-bottom: 6px; padding: 9px 11px; font-weight: 400;
 }
 #player .watch-part { background: var(--surface); border-color: var(--line); border-radius: 9px }
 #player .watch-part.selected {
   background: var(--soft); border-color: var(--accent); color: var(--accent); font-weight: 600;
 }
 #player .watch-part > .watch-ellipsis { flex: 1 }
-#player .watch-dm { border: 0; background: transparent; margin: 0; padding: 6px 6px; border-radius: 7px }
+#player .watch-part-num { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; flex-shrink: 0 }
+#player .watch-dm { border: 0; background: transparent; margin: 0 0 2px; padding: 5px 6px; border-radius: 7px }
 #player .watch-dm small { min-width: 44px; color: var(--cyan); font-variant-numeric: tabular-nums }
 
-/* YouTube Up-Next Related Video Cards */
+/* Related Video Cards (auto multi-column grid when wide!) */
+#player .watch-related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 6px 10px;
+}
 #player .watch-related-entry {
   padding: 6px; background: transparent; border: 1px solid transparent;
-  border-radius: 10px; margin-bottom: 8px; align-items: flex-start;
+  border-radius: 10px; margin-bottom: 0; align-items: flex-start;
 }
 #player .watch-related-entry:hover { border-color: var(--line); background: var(--surface) }
 #player .watch-thumb {
-  position: relative; flex-shrink: 0; width: 146px; max-width: 44%;
+  position: relative; flex-shrink: 0; width: 138px; max-width: 44%;
   aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #101219;
 }
 #player .watch-thumb img { width: 100%; height: 100%; object-fit: cover; background: var(--hover) }
@@ -361,11 +492,14 @@ body:not(.mini,.fullscreen) #player.floating #floatBar {
 #player .watch-related-entry > span:last-child { min-width: 0; flex: 1; padding-top: 1px }
 #player .watch-related-entry strong {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  font-size: 12.8px; font-weight: 600; line-height: 1.42; margin-bottom: 6px; overflow-wrap: anywhere;
+  font-size: 12.6px; font-weight: 600; line-height: 1.42; margin-bottom: 5px; overflow-wrap: anywhere;
 }
 
-/* YouTube-Style Live Chat Card (Right Sidebar in Live Mode) */
-#player .watch-chat { padding: 10px 12px }
+/* Live Chat Card (Right Sidebar in Live Mode) */
+#player .watch-chat {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 10px 12px;
+  scrollbar-width: thin; overflow-wrap: anywhere;
+}
 #player .watch-chat-head {
   display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 8px;
   padding: 11px 14px; background: var(--surface); border-bottom: 1px solid var(--line);
@@ -390,16 +524,15 @@ body:not(.mini,.fullscreen) #player.floating #floatBar {
 #player .watch-self-tag { background: var(--accent); color: #fff }
 #player .watch-price { color: #14161d; background: #fbbf24 }
 
-@container cinema (width < 660px) {
-  #player .watch-title { font-size: 16.5px }
+@container cinema (width < 600px) {
+  #player .watch-header-row1 { flex-direction: column; align-items: stretch; gap: 8px }
+  #player .watch-title { font-size: 15.8px }
   #player .watch-engage { gap: 6px }
-  #player .watch-engage button { padding: 6px 11px; font-size: 12px }
+  #player .watch-engage button { padding: 5.5px 10px; font-size: 11.8px }
   #player .watch-comment-body p, #player .watch-comment-actions, #player .watch-preview { margin-left: 0 }
 }
-@container player (width < 860px) {
+@container player (width < 820px) {
   #player .watch-layout { flex-direction: column }
-  #player .watch-stage { max-height: 40vh }
-  #player .watch-side { flex: 0 0 36%; border-top: 1px solid var(--line); border-left: none }
+  #player .watch-side { flex: 0 0 38% !important; width: 100% !important; border-top: 1px solid var(--line); border-left: none }
   #player .watch-layout.is-live .watch-side { margin: 0; border-radius: 0; border-inline: none; border-bottom: none }
-  #player .watch-related-entry { max-width: 460px }
 }

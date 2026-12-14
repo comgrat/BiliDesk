@@ -13,8 +13,17 @@ public static class InfiniteScrollHelper
             typeof(InfiniteScrollHelper),
             new PropertyMetadata(null, OnCommandChanged));
 
+    public static readonly DependencyProperty LoadMoreCommandParameterProperty =
+        DependencyProperty.RegisterAttached(
+            "LoadMoreCommandParameter",
+            typeof(object),
+            typeof(InfiniteScrollHelper),
+            new PropertyMetadata(null));
+
     public static ICommand? GetLoadMoreCommand(DependencyObject obj) => (ICommand?)obj.GetValue(LoadMoreCommandProperty);
     public static void SetLoadMoreCommand(DependencyObject obj, ICommand? value) => obj.SetValue(LoadMoreCommandProperty, value);
+    public static object? GetLoadMoreCommandParameter(DependencyObject obj) => obj.GetValue(LoadMoreCommandParameterProperty);
+    public static void SetLoadMoreCommandParameter(DependencyObject obj, object? value) => obj.SetValue(LoadMoreCommandParameterProperty, value);
 
     private static void OnCommandChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
@@ -35,9 +44,10 @@ public static class InfiniteScrollHelper
         if (e.VerticalChange > 0 && sv.VerticalOffset >= sv.ScrollableHeight - 280)
         {
             var cmd = GetLoadMoreCommand(sv);
-            if (cmd is not null && cmd.CanExecute(null))
+            var param = GetLoadMoreCommandParameter(sv);
+            if (cmd is not null && cmd.CanExecute(param))
             {
-                cmd.Execute(null);
+                cmd.Execute(param);
             }
         }
     }

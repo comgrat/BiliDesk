@@ -690,21 +690,124 @@ public sealed partial class BiliApiService : IDisposable
             detail.ShareCount = GetInt64(stat, "share");
         }
 
+        if (data.TryGetProperty("dimension", out var dimObj) && dimObj.ValueKind == JsonValueKind.Object)
+        {
+            var (dw, dh) = ParseDimension(dimObj);
+            detail.DimensionWidth = dw;
+            detail.DimensionHeight = dh;
+        }
+
         if (data.TryGetProperty("pages", out var pages) && pages.ValueKind == JsonValueKind.Array)
         {
             foreach (var p in pages.EnumerateArray())
             {
+                int pw = 0, ph = 0;
+                if (p.TryGetProperty("dimension", out var pDim) && pDim.ValueKind == JsonValueKind.Object)
+                {
+                    (pw, ph) = ParseDimension(pDim);
+                }
+
                 detail.Pages.Add(new VideoPageItem
                 {
                     Cid = GetInt64(p, "cid"),
                     Page = GetInt32(p, "page"),
                     PartTitle = GetString(p, "part"),
-                    DurationSeconds = GetInt32(p, "duration")
+                    DurationSeconds = GetInt32(p, "duration"),
+                    DimensionWidth = pw,
+                    DimensionHeight = ph
                 });
             }
         }
 
+        if (data.TryGetProperty("ugc_season", out var seasonObj) && seasonObj.ValueKind == JsonValueKind.Object)
+        {
+            detail.Collection = ParseVideoCollection(seasonObj);
+        }
+
         return detail;
+    }
+
+    private static (int Width, int Height) ParseDimension(JsonElement dim)
+    {
+        var w = GetInt32(dim, "width");
+        var h = GetInt32(dim, "height");
+        var rotate = GetInt32(dim, "rotate");
+        if (rotate is 1 or 90 or 270)
+        {
+            (w, h) = (h, w);
+        }
+        return (Math.Max(0, w), Math.Max(0, h));
+    }
+
+    private static VideoCollectionInfo? ParseVideoCollection(JsonElement seasonObj)
+    {
+        var info = new VideoCollectionInfo
+        {
+            SeasonId = GetInt64(seasonObj, "id"),
+            Title = GetString(seasonObj, "title"),
+            TotalCount = GetInt32(seasonObj, "ep_count")
+        };
+
+        int globalIndex = 0;
+        if (seasonObj.TryGetProperty("sections", out var sections) && sections.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var sec in sections.EnumerateArray())
+            {
+                var section = new VideoCollectionSection
+                {
+                    Id = GetInt64(sec, "id"),
+                    Title = GetString(sec, "title")
+                };
+
+                if (sec.TryGetProperty("episodes", out var eps) && eps.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var ep in eps.EnumerateArray())
+                    {
+                        var bvid = GetString(ep, "bvid");
+                        var aid = GetInt64(ep, "aid");
+                        if (string.IsNullOrWhiteSpace(bvid) && aid <= 0) continue;
+
+                        int dur = 0;
+                        if (ep.TryGetProperty("arc", out var arc) && arc.ValueKind == JsonValueKind.Object)
+                        {
+                            dur = GetInt32(arc, "duration");
+                        }
+                        if (dur <= 0 && ep.TryGetProperty("page", out var epPage) && epPage.ValueKind == JsonValueKind.Object)
+                        {
+                            dur = GetInt32(epPage, "duration");
+                        }
+
+                        var epTitle = GetString(ep, "title");
+                        if (string.IsNullOrWhiteSpace(epTitle) && ep.TryGetProperty("arc", out var arcT) && arcT.ValueKind == JsonValueKind.Object)
+                        {
+                            epTitle = GetString(arcT, "title");
+                        }
+
+                        globalIndex++;
+                        section.Episodes.Add(new VideoCollectionEpisode
+                        {
+                            Id = GetInt64(ep, "id"),
+                            Aid = aid,
+                            Cid = GetInt64(ep, "cid"),
+                            Bvid = bvid,
+                            Title = epTitle,
+                            DurationSeconds = dur,
+                            SectionTitle = section.Title,
+                            Index = globalIndex
+                        });
+                    }
+                }
+
+                if (section.Episodes.Count > 0)
+                {
+                    info.Sections.Add(section);
+                }
+            }
+        }
+
+        if (globalIndex == 0) return null;
+        if (info.TotalCount <= 0) info.TotalCount = globalIndex;
+        return info;
     }
 
     public async Task<List<VideoCard>> GetRelatedVideosAsync(string bvid, CancellationToken ct = default)

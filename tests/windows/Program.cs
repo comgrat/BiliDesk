@@ -107,7 +107,14 @@ internal static class Program
         foreach (var file in new[] { "player.html", "player.js" })
             Check(!File.ReadAllText(Path.Combine(assets, file)).Contains("btnExitMiniTop"),
                 "The web player must not duplicate the native restore button");
-        Console.WriteLine("PASS WPF mini player has a single restore action");
+        var playerHtml = File.ReadAllText(Path.Combine(assets, "player.html"));
+        var playerJs = File.ReadAllText(Path.Combine(assets, "player.js"));
+        Check(playerHtml.Contains("dmComposeInput") && playerJs.Contains("sendDanmaku") && playerJs.Contains("danmakuSendResult"),
+            "Player HUD integrates danmaku input for windowed and fullscreen playback");
+        Check(playerJs.Contains("buildSprite") && playerJs.Contains("scratchCanvas") && playerJs.Contains("syncOpacity"),
+            "Danmaku engine flattens strokes onto offscreen sprites with unified layer opacity");
+        Check(playerJs.Contains("videoDimensions"), "Player reports decoded video dimensions to host");
+        Console.WriteLine("PASS WPF mini player has a single restore action and player HUD checks");
         vm.LivePlayerVm.Dispose();
         return 0;
     }
@@ -191,8 +198,69 @@ internal static class Program
         Check(!Equals(favBtn.Background, favOffBg), "Favorite button changes color when favorited");
         Check(vm.PlayerVm.IsTripled && !Equals(tripleBtn.Background, tripleOffBg), "Triple button reflects completed state");
         Check(sharePanel.Visibility == Visibility.Collapsed, "Share panel starts collapsed");
-        Check(vm.PlayerVm.ActiveSideTab == "related", "Single video defaults to YouTube related tab");
+        Check(vm.PlayerVm.ActiveSideTab == PlayerViewModel.ModuleComments, "Single video defaults to side comments tab");
+        Check(vm.PlayerVm.IsDescriptionInBottom, "Description defaults to bottom slot");
         Check(!vm.PlayerVm.IsDescriptionExpanded && vm.PlayerVm.DescriptionToggleLabel == "展开全部", "Description starts collapsed");
+
+        // Verify customizable module placement presets and individual panel moves
+        vm.SettingsVm.ApplyWatchLayoutPresetCommand.Execute("youtube");
+        layout();
+        Check(vm.PlayerVm.ActiveBottomTab == PlayerViewModel.ModuleComments, "YouTube preset moves comments to bottom");
+        Check(vm.PlayerVm.ActiveSideTab == PlayerViewModel.ModuleRelated, "YouTube preset defaults side to related");
+        vm.SettingsVm.PanelPlacementDescription = "side";
+        layout();
+        Check(!vm.PlayerVm.IsDescriptionInBottom && vm.PlayerVm.SideTabs.Any(t => t.Key == PlayerViewModel.ModuleDescription),
+            "Description moves cleanly to side");
+        vm.SettingsVm.ApplyWatchLayoutPresetCommand.Execute("sidebar");
+        layout();
+        Check(vm.PlayerVm.ActiveSideTab == PlayerViewModel.ModuleComments && vm.PlayerVm.IsDescriptionInBottom,
+            "Sidebar preset restores comments to side and description to bottom");
+
+        // Verify WatchAdaptivePanel exact real-aspect ratio & portrait 3-column layout
+        var adaptive = (WatchAdaptivePanel)video.FindName("AdaptiveLayout");
+        vm.PlayerVm.UpdateVideoDimensions(1920, 1080);
+        layout();
+        var rects16x9 = adaptive.ComputeRects(new Size(1148, 806));
+        Check(!rects16x9.IsPortrait && Math.Abs((rects16x9.Stage.Width / rects16x9.Stage.Height) - (16.0 / 9.0)) < 0.02,
+            $"16:9 stage fits exact video ratio without black bars, got {rects16x9.Stage}");
+        Check(Math.Abs(rects16x9.Side.Left - (rects16x9.Stage.Right + 14)) < 2.0,
+            "Stage right padding meets sidebar seamlessly");
+
+        // 4:3 video on wide viewport: height clamps bottom to min, side expands beyond SideMinWidth
+        vm.PlayerVm.UpdateVideoDimensions(1200, 900);
+        layout();
+        var rects4x3 = adaptive.ComputeRects(new Size(1600, 820));
+        Check(!rects4x3.IsPortrait && rects4x3.Side.Width > adaptive.SideMinWidth + 50,
+            $"Wide viewport 4:3 lets sidebar expand to absorb leftover horizontal space, got sideW={rects4x3.Side.Width}");
+        Check(Math.Abs((rects4x3.Stage.Width / rects4x3.Stage.Height) - (4.0 / 3.0)) < 0.02,
+            "4:3 stage preserves exact aspect ratio");
+
+        // 9:16 portrait video on wide viewport: switches to 3-column layout (Bottom on Left, Video Center, Side Right)
+        vm.PlayerVm.UpdateVideoDimensions(1080, 1920);
+        layout();
+        Check(adaptive.IsPortraitLayout, "9:16 portrait video activates 3-column layout");
+        var rectsPortrait = adaptive.ComputeRects(new Size(1148, 806));
+        Check(rectsPortrait.IsPortrait
+              && rectsPortrait.Bottom.Left == 0
+              && rectsPortrait.Stage.Left >= rectsPortrait.Bottom.Right
+              && rectsPortrait.Stage.Right <= rectsPortrait.Side.Left
+              && Math.Abs((rectsPortrait.Stage.Width / rectsPortrait.Stage.Height) - (9.0 / 16.0)) < 0.02,
+            $"Portrait 3-column layout places Bottom left, 9:16 video center, Side right: {rectsPortrait}");
+        vm.PlayerVm.UpdateVideoDimensions(1920, 1080);
+        layout();
+        Check(!adaptive.IsPortraitLayout, "Restoring landscape exits 3-column layout");
+
+        // Verify UGC Collection + Multi-P playlist recognition
+        vm.PlayerVm.CollectionTitle = "测试合集";
+        vm.PlayerVm.CollectionEpisodes.Add(new VideoCollectionEpisode { Index = 1, Bvid = "BV1xx411c7mD", Title = "合集 1", IsCurrent = true });
+        vm.PlayerVm.CollectionEpisodes.Add(new VideoCollectionEpisode { Index = 2, Bvid = "BV1GJ411x7h7", Title = "合集 2" });
+        vm.PlayerVm.RefreshLayoutPreferences(preferPlaylistWhenPresent: true);
+        layout();
+        Check(vm.PlayerVm.HasCollection && vm.PlayerVm.HasPlaylist && vm.PlayerVm.ActiveSideTab == PlayerViewModel.ModulePlaylist,
+            "UGC collection activates playlist tab");
+        vm.PlayerVm.CollectionEpisodes.Clear();
+        vm.PlayerVm.RefreshLayoutPreferences();
+        layout();
 
         vm.PlayerVm.ToggleDescriptionCommand.Execute(null);
         layout();
@@ -211,6 +279,8 @@ internal static class Program
         // Verify sidebar tab switching & collapse toggle
         vm.PlayerVm.SwitchSideTabCommand.Execute("danmaku");
         Check(vm.PlayerVm.ActiveSideTab == "danmaku", "Switches to danmaku list tab");
+        vm.PlayerVm.TotalDanmakuCount = 128;
+        Check(vm.PlayerVm.DanmakuCountBadge == "已装填 128 条弹幕", "Danmaku loaded badge reflects total count");
         vm.PlayerVm.ToggleSidePanelCommand.Execute(null);
         Check(!vm.PlayerVm.IsSidePanelOpen && vm.PlayerVm.SidePanelToggleLabel == "展开侧栏", "Sidebar collapses");
         vm.PlayerVm.ToggleSidePanelCommand.Execute(null);

@@ -1,0 +1,177 @@
+<UserControl x:Class="BiliDesk.Controls.Watch.WatchPlaylistModule"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <!-- Part 1: Multi-P / Bangumi Episodes -->
+        <StackPanel Visibility="{Binding HasMultiplePages, Converter={StaticResource BoolToVis}}"
+                    Margin="0,0,0,12">
+            <Grid Margin="2,0,2,8">
+                <TextBlock Text="{Binding PagesCountLabel}"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                <TextBlock HorizontalAlignment="Right"
+                           Text="播完自动下一集"
+                           FontSize="11"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           VerticalAlignment="Center" />
+            </Grid>
+
+            <ItemsControl ItemsSource="{Binding Pages}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button HorizontalContentAlignment="Stretch"
+                                Margin="0,0,0,6"
+                                Padding="11,9"
+                                Command="{Binding DataContext.SelectPageCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0"
+                                      Data="{StaticResource GeoPlay}"
+                                      Fill="{DynamicResource AccentBrush}"
+                                      Width="9" Height="9" Stretch="Uniform"
+                                      Margin="0,0,7,0" VerticalAlignment="Center"
+                                      Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVis}}" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding DisplayTitle}"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding DisplayTitle}"
+                                           FontSize="12.4"
+                                           VerticalAlignment="Center" />
+                                <Border Grid.Column="2"
+                                        Background="{DynamicResource AccentSoftBrush}"
+                                        CornerRadius="4"
+                                        Padding="5,1"
+                                        Margin="6,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Visibility="{Binding Badge, Converter={StaticResource StringToVis}}">
+                                    <TextBlock Text="{Binding Badge}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" />
+                                </Border>
+                                <TextBlock Grid.Column="3"
+                                           Text="{Binding DurationText}"
+                                           FontSize="11.2"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           Margin="8,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+
+        <!-- Part 2: UGC Video Collection (视频合集) -->
+        <StackPanel Visibility="{Binding HasCollection, Converter={StaticResource BoolToVis}}">
+            <Border Background="{DynamicResource BgSurfaceBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="11,8"
+                    Margin="0,0,0,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding CollectionTitle}"
+                                   FontSize="13"
+                                   FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip="{Binding CollectionTitle}" />
+                        <TextBlock Text="视频合集 · 点击切换合集内视频"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                    <Border Grid.Column="1"
+                            Background="{DynamicResource CyanSoftBrush}"
+                            CornerRadius="6"
+                            Padding="7,2"
+                            VerticalAlignment="Center"
+                            Margin="8,0,0,0">
+                        <TextBlock Text="{Binding CollectionCountLabel}"
+                                   FontSize="11"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource CyanAccentBrush}" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <ItemsControl ItemsSource="{Binding CollectionEpisodes}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Button HorizontalContentAlignment="Stretch"
+                                Margin="0,0,0,6"
+                                Padding="11,9"
+                                Command="{Binding DataContext.SelectCollectionEpisodeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                CommandParameter="{Binding}">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <Path Data="{StaticResource GeoPlay}"
+                                          Fill="{DynamicResource AccentBrush}"
+                                          Width="9" Height="9" Stretch="Uniform"
+                                          Margin="0,0,5,0" VerticalAlignment="Center"
+                                          Visibility="{Binding IsCurrent, Converter={StaticResource BoolToVis}}" />
+                                    <TextBlock Text="{Binding NumberPrefix}"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding DisplayTitle}"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding DisplayTitle}"
+                                           FontSize="12.4"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding DurationText}"
+                                           FontSize="11.2"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           Margin="8,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                        </Button>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

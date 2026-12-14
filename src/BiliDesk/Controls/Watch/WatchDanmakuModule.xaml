@@ -1,0 +1,77 @@
+<UserControl x:Class="BiliDesk.Controls.Watch.WatchDanmakuModule"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel>
+        <!-- Danmaku Loaded Count Badge + Jump Hint (moved cleanly out of the video footer into the Danmaku List!) -->
+        <Border Background="{DynamicResource BgSurfaceBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="10,7"
+                Margin="0,0,0,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Border Grid.Column="0"
+                        Background="{DynamicResource AccentSoftBrush}"
+                        CornerRadius="6"
+                        Padding="8,2"
+                        Margin="0,0,8,0"
+                        VerticalAlignment="Center">
+                    <TextBlock Text="{Binding DanmakuCountBadge}"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource AccentBrush}" />
+                </Border>
+                <TextBlock Grid.Column="1"
+                           Text="点击任意弹幕可跳转至对应时间点"
+                           FontSize="11.5"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis" />
+            </Grid>
+        </Border>
+
+        <TextBlock Text="暂无弹幕"
+                   Foreground="{DynamicResource TextMutedBrush}"
+                   HorizontalAlignment="Center"
+                   Margin="0,24,0,24"
+                   Visibility="{Binding DanmakuList.Count, Converter={StaticResource CountToVis}, ConverterParameter=Invert}" />
+
+        <ItemsControl ItemsSource="{Binding DanmakuList}">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Button HorizontalContentAlignment="Stretch"
+                            Padding="8,5"
+                            Margin="0,0,0,2"
+                            Cursor="Hand"
+                            Command="{Binding DataContext.SeekToDanmakuCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                            CommandParameter="{Binding}">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="RowBd" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="RowBd" Property="Background" Value="{DynamicResource BgSurfaceBrush}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="48" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding TimeText}" FontSize="11.5" Foreground="{DynamicResource CyanAccentBrush}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{Binding Content}" FontSize="12.2" TextTrimming="CharacterEllipsis" ToolTip="{Binding Content}" />
+                        </Grid>
+                    </Button>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+    </StackPanel>
+</UserControl>

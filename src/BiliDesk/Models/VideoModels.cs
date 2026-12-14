@@ -85,7 +85,47 @@ public sealed class VideoDetail
     public long SeasonId { get; set; }
     public string RatingScore { get; set; } = string.Empty;
 
+    public int DimensionWidth { get; set; }
+    public int DimensionHeight { get; set; }
+    public double AspectRatio => DimensionWidth > 0 && DimensionHeight > 0
+        ? (double)DimensionWidth / DimensionHeight
+        : 16.0 / 9.0;
+
     public List<VideoPageItem> Pages { get; set; } = [];
+    public VideoCollectionInfo? Collection { get; set; }
+}
+
+public sealed class VideoCollectionInfo
+{
+    public long SeasonId { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public int TotalCount { get; set; }
+    public List<VideoCollectionSection> Sections { get; set; } = [];
+}
+
+public sealed class VideoCollectionSection
+{
+    public long Id { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public List<VideoCollectionEpisode> Episodes { get; set; } = [];
+}
+
+public sealed partial class VideoCollectionEpisode : ObservableObject
+{
+    public long Id { get; set; }
+    public long Aid { get; set; }
+    public long Cid { get; set; }
+    public string Bvid { get; set; } = string.Empty;
+    public string Title { get; set; } = string.Empty;
+    public int DurationSeconds { get; set; }
+    public string SectionTitle { get; set; } = string.Empty;
+    public int Index { get; set; }
+
+    [ObservableProperty] private bool _isCurrent;
+
+    public string DurationText => VideoCard.FormatDuration(DurationSeconds);
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Title) ? $"第 {Index} 集" : Title;
+    public string NumberPrefix => Index > 0 ? $"{Index:D2}" : string.Empty;
 }
 
 public sealed partial class VideoPageItem : ObservableObject
@@ -94,6 +134,8 @@ public sealed partial class VideoPageItem : ObservableObject
     public int Page { get; set; }
     public string PartTitle { get; set; } = string.Empty;
     public int DurationSeconds { get; set; }
+    public int DimensionWidth { get; set; }
+    public int DimensionHeight { get; set; }
 
     // Optional Bangumi (PGC) episode fields
     public long EpId { get; set; }
@@ -105,6 +147,9 @@ public sealed partial class VideoPageItem : ObservableObject
     [ObservableProperty] private bool _isCurrent;
 
     public string DurationText => VideoCard.FormatDuration(DurationSeconds);
+    public double AspectRatio => DimensionWidth > 0 && DimensionHeight > 0
+        ? (double)DimensionWidth / DimensionHeight
+        : 0;
     public string DisplayTitle => !string.IsNullOrWhiteSpace(CustomDisplayTitle)
         ? CustomDisplayTitle
         : (string.IsNullOrWhiteSpace(PartTitle) ? $"P{Page}" : $"P{Page} · {PartTitle}");

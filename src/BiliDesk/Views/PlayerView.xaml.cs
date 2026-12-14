@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using BiliDesk.Models;
+using BiliDesk.Controls.Watch;
 using BiliDesk.ViewModels;
 
 namespace BiliDesk.Views;
@@ -10,9 +9,18 @@ public partial class PlayerView : UserControl
 {
     private PlayerViewModel? _boundVm;
 
+    private readonly WatchDescriptionModule _descriptionModule = new();
+    private readonly WatchCommentsModule _commentsModule = new();
+    private readonly WatchRelatedModule _relatedModule = new();
+    private readonly WatchDanmakuModule _danmakuModule = new();
+    private readonly WatchPlaylistModule _playlistModule = new();
+
     public PlayerView()
     {
         InitializeComponent();
+        // Register CommentInputBox into PlayerView's namescope so shortcut/UI checks resolve it cleanly
+        // regardless of whether comments are placed in Bottom or Side.
+        RegisterName("CommentInputBox", _commentsModule.CommentInputBox);
         DataContextChanged += OnDataContextChanged;
         Loaded += OnLoaded;
     }
@@ -42,6 +50,7 @@ public partial class PlayerView : UserControl
             _boundVm.FocusThreadBoxRequested -= OnFocusThreadBoxRequested;
             _boundVm.TogglePlayRequested -= OnTogglePlayRequested;
             _boundVm.StopRequested -= OnStopRequested;
+            _boundVm.LayoutPreferencesChanged -= SyncModuleHosts;
             _boundVm.CurrentTimeProvider = null;
         }
 
@@ -57,13 +66,17 @@ public partial class PlayerView : UserControl
             _boundVm.FocusThreadBoxRequested += OnFocusThreadBoxRequested;
             _boundVm.TogglePlayRequested += OnTogglePlayRequested;
             _boundVm.StopRequested += OnStopRequested;
+            _boundVm.LayoutPreferencesChanged += SyncModuleHosts;
             _boundVm.CurrentTimeProvider = () => PlayerHost.CurrentPlaybackSeconds;
+            SyncModuleHosts();
         }
 
         PlayerHost.QualityChangeRequested -= OnQualityChangeRequested;
         PlayerHost.StreamExpiredRequested -= OnStreamExpiredRequested;
         PlayerHost.HeartbeatReported -= OnHeartbeatReported;
         PlayerHost.PlayStateChanged -= OnPlayStateChanged;
+        PlayerHost.VideoDimensionsChanged -= OnVideoDimensionsChanged;
+        PlayerHost.SendDanmakuRequested -= OnSendDanmakuRequested;
         PlayerHost.FullscreenToggleRequested -= OnFullscreenToggleRequested;
         PlayerHost.FullscreenExitRequested -= OnFullscreenExitRequested;
         PlayerHost.MiniPlayerToggleRequested -= OnMiniPlayerToggleRequested;
@@ -75,6 +88,8 @@ public partial class PlayerView : UserControl
         PlayerHost.StreamExpiredRequested += OnStreamExpiredRequested;
         PlayerHost.HeartbeatReported += OnHeartbeatReported;
         PlayerHost.PlayStateChanged += OnPlayStateChanged;
+        PlayerHost.VideoDimensionsChanged += OnVideoDimensionsChanged;
+        PlayerHost.SendDanmakuRequested += OnSendDanmakuRequested;
         PlayerHost.FullscreenToggleRequested += OnFullscreenToggleRequested;
         PlayerHost.FullscreenExitRequested += OnFullscreenExitRequested;
         PlayerHost.MiniPlayerToggleRequested += OnMiniPlayerToggleRequested;
@@ -83,11 +98,54 @@ public partial class PlayerView : UserControl
         PlayerHost.PlayerSettingsChanged += OnPlayerSettingsChanged;
     }
 
+    private UIElement? ResolveModule(string? key) => key switch
+    {
+        PlayerViewModel.ModuleDescription => _descriptionModule,
+        PlayerViewModel.ModuleComments => _commentsModule,
+        PlayerViewModel.ModuleRelated => _relatedModule,
+        PlayerViewModel.ModuleDanmaku => _danmakuModule,
+        PlayerViewModel.ModulePlaylist => _playlistModule,
+        _ => null
+    };
+
+    private void SyncModuleHosts()
+    {
+        if (_boundVm is null) return;
+
+        UIElement? wantBottomDesc = _boundVm.IsDescriptionInBottom ? _descriptionModule : null;
+        UIElement? wantBottomFeed = ResolveModule(_boundVm.ActiveBottomTab);
+        UIElement? wantSide = ResolveModule(_boundVm.ActiveSideTab);
+
+        if (ReferenceEquals(wantBottomFeed, wantBottomDesc)) wantBottomFeed = null;
+        if (ReferenceEquals(wantSide, wantBottomDesc) || ReferenceEquals(wantSide, wantBottomFeed)) wantSide = null;
+
+        // Pass 1: detach moved modules before re-attaching so no element ever has two logical parents.
+        if (!ReferenceEquals(BottomDescriptionSlot.Content, wantBottomDesc)) BottomDescriptionSlot.Content = null;
+        if (!ReferenceEquals(BottomFeedSlot.Content, wantBottomFeed)) BottomFeedSlot.Content = null;
+        if (!ReferenceEquals(SideModuleSlot.Content, wantSide)) SideModuleSlot.Content = null;
+
+        // Pass 2: mount into target slots.
+        if (!ReferenceEquals(BottomDescriptionSlot.Content, wantBottomDesc)) BottomDescriptionSlot.Content = wantBottomDesc;
+        if (!ReferenceEquals(BottomFeedSlot.Content, wantBottomFeed)) BottomFeedSlot.Content = wantBottomFeed;
+        if (!ReferenceEquals(SideModuleSlot.Content, wantSide)) SideModuleSlot.Content = wantSide;
+    }
+
     private void OnBoundVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(PlayerViewModel.Detail))
         {
             WatchScrollViewer.ScrollToTop();
+            SideScrollViewer.ScrollToTop();
+        }
+        else if (e.PropertyName is nameof(PlayerViewModel.ActiveSideTab)
+                 or nameof(PlayerViewModel.ActiveBottomTab)
+                 or nameof(PlayerViewModel.IsDescriptionInBottom))
+        {
+            SyncModuleHosts();
+            if (e.PropertyName == nameof(PlayerViewModel.ActiveSideTab))
+            {
+                SideScrollViewer.ScrollToTop();
+            }
         }
     }
 
@@ -95,21 +153,30 @@ public partial class PlayerView : UserControl
     private void OnDanmakuUpdated(object payload) => PlayerHost.SendMessage(payload);
     private void OnLocalDanmakuAppended(string text, string color) => PlayerHost.AppendLocalDanmaku(text, color);
     private void OnSeekRequested(double seconds) => PlayerHost.SeekTo(seconds);
-    private void OnFocusCommentBoxRequested()
-    {
-        CommentInputBox.BringIntoView();
-        CommentInputBox.Focus();
-    }
-    private void OnFocusThreadBoxRequested()
-    {
-        ThreadInputBox.BringIntoView();
-        ThreadInputBox.Focus();
-    }
+    private void OnFocusCommentBoxRequested() => _commentsModule.FocusCommentBox();
+    private void OnFocusThreadBoxRequested() => _commentsModule.FocusThreadBox();
     private void OnTogglePlayRequested() => PlayerHost.TogglePlayPause();
     private void OnStopRequested() => PlayerHost.StopPlayback();
+
     private void OnPlayStateChanged(bool isPlaying)
     {
         if (_boundVm is not null) _boundVm.IsPlaying = isPlaying;
+    }
+
+    private void OnVideoDimensionsChanged(int width, int height)
+    {
+        _boundVm?.UpdateVideoDimensions(width, height);
+    }
+
+    private async void OnSendDanmakuRequested(string text, int requestId, double currentTime)
+    {
+        if (_boundVm is null)
+        {
+            PlayerHost.SendDanmakuResult(requestId, false, "播放器未就绪");
+            return;
+        }
+        var (ok, msg) = await _boundVm.SendDanmakuFromPlayerAsync(text, currentTime);
+        PlayerHost.SendDanmakuResult(requestId, ok, msg);
     }
 
     private void OnQualityChangeRequested(int qualityId, double currentTime)
@@ -173,57 +240,12 @@ public partial class PlayerView : UserControl
 
     private void OnPlayerSettingsChanged(System.Text.Json.JsonElement el) => _boundVm?.OnPlayerSettingsChanged(el);
 
-    private void RelatedCard_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: VideoCard card }
-            && Window.GetWindow(this)?.DataContext is MainViewModel mainVm)
-        {
-            mainVm.OpenVideoCommand.Execute(card);
-        }
-    }
-
     private void OwnerChip_Click(object sender, RoutedEventArgs e)
     {
         if (_boundVm?.Detail is { OwnerMid: > 0 } d
             && Window.GetWindow(this)?.DataContext is MainViewModel mainVm)
         {
             _ = mainVm.OpenUserSpaceAsync(d.OwnerMid, d.OwnerName);
-        }
-    }
-
-    private void DanmakuBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            _boundVm?.SendDanmakuCommand.Execute(null);
-        }
-    }
-
-    private void CommentBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            _boundVm?.SendCommentCommand.Execute(null);
-        }
-    }
-
-    private void ThreadCommentBox_KeyDown(object sender, KeyEventArgs e)
-    {
-        if (e.Key == Key.Enter)
-        {
-            e.Handled = true;
-            _boundVm?.SendThreadCommentCommand.Execute(null);
-        }
-    }
-
-    private void CommentAuthor_Click(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is FrameworkElement { DataContext: CommentItem item } && item.AuthorMid > 0
-            && Window.GetWindow(this)?.DataContext is MainViewModel mainVm)
-        {
-            _ = mainVm.OpenUserSpaceAsync(item.AuthorMid, item.AuthorName);
         }
     }
 }
