@@ -121,6 +121,7 @@ public partial class PlayerViewModel : ObservableObject
     public event Action? StopRequested;
     public event Action? BangumiFollowChanged;
     public event Action? LayoutPreferencesChanged;
+    public event Action<bool>? ActivePlaylistItemChanged;
 
     partial void OnReplyTargetCommentChanged(CommentItem? value)
     {
@@ -511,6 +512,7 @@ public partial class PlayerViewModel : ObservableObject
             TotalDanmakuCount = 0;
             DanmakuList.Clear();
             RefreshLayoutPreferences(preferPlaylistWhenPresent: HasPlaylist);
+            if (HasPlaylist) ActivePlaylistItemChanged?.Invoke(HasCollection && !HasMultiplePages);
 
             var playTask = LoadStreamForCurrentPageAsync(_settingsProvider().PreferredQuality, startTime: 0, ct);
             var relationTask = LoadRelationStatusAsync(detail, ct);
@@ -660,6 +662,7 @@ public partial class PlayerViewModel : ObservableObject
             TotalDanmakuCount = 0;
             DanmakuList.Clear();
             RefreshLayoutPreferences(preferPlaylistWhenPresent: HasPlaylist);
+            if (HasPlaylist) ActivePlaylistItemChanged?.Invoke(false);
 
             double resumeSec = 0;
             if (preferredEpId is not > 0
@@ -770,6 +773,7 @@ public partial class PlayerViewModel : ObservableObject
         CurrentPage = page;
         SyncCollectionCurrentFlags();
         ApplyInitialAspectRatio(Detail, page);
+        if (HasPlaylist) ActivePlaylistItemChanged?.Invoke(false);
 
         if (Detail.IsBangumi)
         {

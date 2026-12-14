@@ -255,14 +255,31 @@ internal static class Program
         layout();
         Check(!adaptive.IsPortraitLayout, "Restoring landscape exits 3-column layout");
 
-        // Verify UGC Collection + Multi-P playlist recognition
+        // Verify UGC Collection + Multi-P playlist recognition and auto-scroll to active episode
         vm.PlayerVm.CollectionTitle = "测试合集";
-        vm.PlayerVm.CollectionEpisodes.Add(new VideoCollectionEpisode { Index = 1, Bvid = "BV1xx411c7mD", Title = "合集 1", IsCurrent = true });
-        vm.PlayerVm.CollectionEpisodes.Add(new VideoCollectionEpisode { Index = 2, Bvid = "BV1GJ411x7h7", Title = "合集 2" });
+        vm.PlayerVm.CollectionEpisodes.Clear();
+        for (int i = 1; i <= 30; i++)
+        {
+            vm.PlayerVm.CollectionEpisodes.Add(new VideoCollectionEpisode
+            {
+                Index = i,
+                Bvid = $"BV1col{i:D7}",
+                Title = $"合集第 {i} 集",
+                IsCurrent = i == 25
+            });
+        }
         vm.PlayerVm.RefreshLayoutPreferences(preferPlaylistWhenPresent: true);
         layout();
         Check(vm.PlayerVm.HasCollection && vm.PlayerVm.HasPlaylist && vm.PlayerVm.ActiveSideTab == PlayerViewModel.ModulePlaylist,
             "UGC collection activates playlist tab");
+        var sideScroll = (ScrollViewer)video.FindName("SideScrollViewer");
+        var sideSlot = (ContentControl)video.FindName("SideModuleSlot");
+        var playlistMod = sideSlot.Content as BiliDesk.Controls.Watch.WatchPlaylistModule;
+        Check(playlistMod is not null && playlistMod.TryScrollCurrentIntoView(sideScroll, preferCollection: true),
+            "Playlist module locates and scrolls active collection episode container");
+        layout();
+        Check(sideScroll.VerticalOffset > 200,
+            $"Collection panel auto-scrolls to episode 25 (got VerticalOffset={sideScroll.VerticalOffset})");
         vm.PlayerVm.CollectionEpisodes.Clear();
         vm.PlayerVm.RefreshLayoutPreferences();
         layout();

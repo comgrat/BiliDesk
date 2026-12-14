@@ -179,10 +179,12 @@
   function syncResponsiveControls() {
     const w = stage.clientWidth;
     if (w <= 0) return;
-    const isCompact = w < 700;
-    const isUltraCompact = w < 500;
+    const isCompact = w < 730;
+    const isUltraCompact = w < 570;
+    const isNarrowFullscreen = isFullscreenMode && w < 980;
     stage.classList.toggle("compact-controls", isCompact);
     stage.classList.toggle("ultra-compact-controls", isUltraCompact);
+    stage.classList.toggle("narrow-fullscreen", isNarrowFullscreen);
     if (!isCompact) {
       stage.classList.remove("dm-pop-open");
     }
@@ -2852,6 +2854,7 @@
           iconFsEnter.classList.toggle("hidden", isFullscreenMode);
           iconFsExit.classList.toggle("hidden", !isFullscreenMode);
           btnFullscreen.title = isFullscreenMode ? "退出全屏 (F / Esc)" : "全屏 (F)";
+          syncResponsiveControls();
           wakeHud();
           break;
       }

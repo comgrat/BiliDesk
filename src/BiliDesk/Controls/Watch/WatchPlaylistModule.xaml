@@ -20,7 +20,7 @@
                           ToolTip="播完自动连播：优先分P / 合集内连播，再连播相关推荐" />
             </Grid>
 
-            <ItemsControl ItemsSource="{Binding Pages}">
+            <ItemsControl x:Name="PagesItemsControl" ItemsSource="{Binding Pages}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Button HorizontalContentAlignment="Stretch"
@@ -128,7 +128,7 @@
                 </Grid>
             </Border>
 
-            <ItemsControl ItemsSource="{Binding CollectionEpisodes}">
+            <ItemsControl x:Name="CollectionItemsControl" ItemsSource="{Binding CollectionEpisodes}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Button HorizontalContentAlignment="Stretch"

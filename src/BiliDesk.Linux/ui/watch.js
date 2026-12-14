@@ -543,6 +543,9 @@ class WatchSession {
 
     this.updateSidebarButton();
     this.updateAdaptiveLayout();
+    if (this.activeSideTab === 'playlist' || this.activeBottomTab === 'playlist') {
+      this.scrollActivePlaylistIntoView(this.collectionEpisodes.length > 1 && this.pages.length <= 1);
+    }
   }
 
   activateTab(key, region = null) {
@@ -616,6 +619,9 @@ class WatchSession {
     this.layout.classList.toggle('side-collapsed', this.side.hidden);
     this.updateSidebarButton();
     this.updateAdaptiveLayout();
+    if (this.activeSideTab === 'playlist' || this.activeBottomTab === 'playlist') {
+      this.scrollActivePlaylistIntoView(this.collectionEpisodes.length > 1 && this.pages.length <= 1);
+    }
   }
 
   dispose() {
@@ -702,8 +708,8 @@ class WatchSession {
     this.notify();
     this.renderInfo();
     this.partButtons.forEach((b, index) => b.classList.toggle('selected', this.pages[index] === page));
-    this.partButtons[this.pages.indexOf(page)]?.scrollIntoView({ block: 'nearest' });
     this.syncCollectionSelection();
+    this.scrollActivePlaylistIntoView(this.collectionEpisodes.length > 1 && this.pages.length <= 1);
     this.quality = this.ctx.settings().preferredQuality || 80;
     this.loadStream(startTime);
     this.loadDanmaku(page);
@@ -751,6 +757,29 @@ class WatchSession {
     if (!this.collectionButtons?.length) return;
     const curIdx = this.findCurrentCollectionEpisodeIndex();
     this.collectionButtons.forEach((btn, i) => btn.classList.toggle('selected', i === curIdx));
+  }
+
+  scrollActivePlaylistIntoView(preferCollection = false) {
+    if (this.disposed || this.live || !this.hasPlaylist()) return;
+    requestAnimationFrame(() => {
+      if (this.disposed) return;
+      const colIdx = this.findCurrentCollectionEpisodeIndex();
+      const pageIdx = this.findCurrentPageIndex();
+      const colBtn = colIdx >= 0 ? this.collectionButtons?.[colIdx] : null;
+      const partBtn = pageIdx >= 0 ? this.partButtons?.[pageIdx] : null;
+      const target = preferCollection ? (colBtn || partBtn) : (partBtn || colBtn);
+      if (!target || !target.isConnected) return;
+
+      const scroller = target.closest('.watch-side-body, .watch-below');
+      if (scroller && scroller.clientHeight > 0 && target.offsetHeight > 0) {
+        const scRect = scroller.getBoundingClientRect();
+        const tRect = target.getBoundingClientRect();
+        const desiredTop = scroller.scrollTop + (tRect.top - scRect.top) - (scroller.clientHeight - tRect.height) / 2;
+        scroller.scrollTop = Math.max(0, Math.min(desiredTop, Math.max(0, scroller.scrollHeight - scroller.clientHeight)));
+        return;
+      }
+      target.scrollIntoView({ block: 'center' });
+    });
   }
 
   playNext() {

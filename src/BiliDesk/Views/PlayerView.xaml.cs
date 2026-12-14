@@ -54,6 +54,7 @@ public partial class PlayerView : UserControl
             _boundVm.TogglePlayRequested -= OnTogglePlayRequested;
             _boundVm.StopRequested -= OnStopRequested;
             _boundVm.LayoutPreferencesChanged -= SyncModuleHosts;
+            _boundVm.ActivePlaylistItemChanged -= OnActivePlaylistItemChanged;
             _boundVm.CurrentTimeProvider = null;
         }
 
@@ -73,6 +74,7 @@ public partial class PlayerView : UserControl
             _boundVm.TogglePlayRequested += OnTogglePlayRequested;
             _boundVm.StopRequested += OnStopRequested;
             _boundVm.LayoutPreferencesChanged += SyncModuleHosts;
+            _boundVm.ActivePlaylistItemChanged += OnActivePlaylistItemChanged;
             _boundVm.CurrentTimeProvider = () => PlayerHost.CurrentPlaybackSeconds;
             SyncModuleHosts();
         }
@@ -140,12 +142,33 @@ public partial class PlayerView : UserControl
         if (!ReferenceEquals(SideModuleSlot.Content, wantSide)) SideModuleSlot.Content = wantSide;
     }
 
+    private void ScrollActivePlaylistIntoView(bool? preferCollection = null)
+    {
+        if (_boundVm is null || !_boundVm.HasPlaylist) return;
+        if (ReferenceEquals(SideModuleSlot.Content, _playlistModule))
+        {
+            _playlistModule.ScrollCurrentIntoView(SideScrollViewer, preferCollection);
+        }
+        else if (ReferenceEquals(BottomFeedSlot.Content, _playlistModule))
+        {
+            _playlistModule.ScrollCurrentIntoView(WatchScrollViewer, preferCollection);
+        }
+    }
+
+    private void OnActivePlaylistItemChanged(bool preferCollection)
+    {
+        ScrollActivePlaylistIntoView(preferCollection);
+    }
+
     private void OnBoundVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(PlayerViewModel.Detail))
         {
-            WatchScrollViewer.ScrollToTop();
-            SideScrollViewer.ScrollToTop();
+            if (_boundVm?.ActiveBottomTab != PlayerViewModel.ModulePlaylist)
+                WatchScrollViewer.ScrollToTop();
+            if (_boundVm?.ActiveSideTab != PlayerViewModel.ModulePlaylist)
+                SideScrollViewer.ScrollToTop();
+            ScrollActivePlaylistIntoView(_boundVm?.HasCollection == true && _boundVm?.HasMultiplePages != true);
         }
         else if (e.PropertyName is nameof(PlayerViewModel.ActiveSideTab)
                  or nameof(PlayerViewModel.ActiveBottomTab)
@@ -154,7 +177,15 @@ public partial class PlayerView : UserControl
             SyncModuleHosts();
             if (e.PropertyName == nameof(PlayerViewModel.ActiveSideTab))
             {
-                SideScrollViewer.ScrollToTop();
+                if (_boundVm?.ActiveSideTab == PlayerViewModel.ModulePlaylist)
+                    ScrollActivePlaylistIntoView();
+                else
+                    SideScrollViewer.ScrollToTop();
+            }
+            else if (e.PropertyName == nameof(PlayerViewModel.ActiveBottomTab)
+                     && _boundVm?.ActiveBottomTab == PlayerViewModel.ModulePlaylist)
+            {
+                ScrollActivePlaylistIntoView();
             }
         }
     }
