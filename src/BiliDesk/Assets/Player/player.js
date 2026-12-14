@@ -82,7 +82,15 @@
   const iconFsEnter = document.getElementById("iconFsEnter");
   const iconFsExit = document.getElementById("iconFsExit");
 
+  const btnPrevEp = document.getElementById("btnPrevEp");
+  const btnNextEp = document.getElementById("btnNextEp");
+  const shortcutHelp = document.getElementById("shortcutHelp");
+  const boostOsd = document.getElementById("boostOsd");
+  let playlistNav = {};
   let hudTimer = null;
+  let pointerOutside = false;
+  let boostHold = null;
+  let likeHold = null;
   let osdTimer = null;
   let isDraggingSeek = false;
   let isAdjustingVolume = false;
@@ -95,6 +103,7 @@
   let audioOnlyMode = false;
   let isLiveMode = false;
   let autoPlayNext = true;
+  let autoPlayCountdownSeconds = 5;
   let lastNonZeroVolume = 0.85;
   let relatedItems = [];
   let nextUpItem = null;
@@ -145,22 +154,33 @@
     osdTimer = setTimeout(() => osdToast.classList.add("hidden"), 900);
   }
 
+  function scheduleHudHide() {
+    clearTimeout(hudTimer);
+    if (video.paused || endOverlayVisible) return;
+    hudTimer = setTimeout(() => {
+      if (video.paused || isAnyMenuOpen() || isHoveringHud || isDraggingSeek ||
+          isAdjustingVolume || endOverlayVisible) return;
+      stage.classList.remove("show-hud");
+      stage.classList.toggle("hide-cursor", !pointerOutside);
+    }, pointerOutside ? 120 : 1600);
+  }
+
   function wakeHud() {
     stage.classList.add("show-hud");
     stage.classList.remove("hide-cursor");
-    clearTimeout(hudTimer);
-    if (!video.paused && !endOverlayVisible) {
-      hudTimer = setTimeout(() => {
-        if (!isAnyMenuOpen() && !isHoveringHud && !isDraggingSeek && !isAdjustingVolume && !endOverlayVisible) {
-          stage.classList.remove("show-hud");
-          stage.classList.add("hide-cursor");
-        }
-      }, 2800);
-    }
+    scheduleHudHide();
+  }
+
+  function leaveStage() {
+    pointerOutside = true;
+    isHoveringHud = false;
+    stage.classList.remove("hide-cursor");
+    scheduleHudHide();
   }
 
   function isAnyMenuOpen() {
     return (
+      shortcutHelp.open ||
       !danmakuPopover.classList.contains("hidden") ||
       !speedMenu.classList.contains("hidden") ||
       !qualityMenu.classList.contains("hidden") ||
@@ -174,14 +194,18 @@
     speedMenu.classList.add("hidden");
     qualityMenu.classList.add("hidden");
     stage.classList.remove("dm-pop-open");
+    scheduleHudHide();
   }
 
   function syncResponsiveControls() {
     const w = stage.clientWidth;
     if (w <= 0) return;
-    const isCompact = w < 730;
-    const isUltraCompact = w < 570;
-    const isNarrowFullscreen = isFullscreenMode && w < 980;
+    const episodes = !btnPrevEp.classList.contains("hidden");
+    // Reserve space for hour-long timestamps, a 1.25x speed label and
+    // different system fonts on the two desktop hosts.
+    const isCompact = w < (episodes ? 914 : 834);
+    const isUltraCompact = w < (episodes ? 716 : 650);
+    const isNarrowFullscreen = isFullscreenMode && w < (episodes ? 1110 : 1040);
     stage.classList.toggle("compact-controls", isCompact);
     stage.classList.toggle("ultra-compact-controls", isUltraCompact);
     stage.classList.toggle("narrow-fullscreen", isNarrowFullscreen);
@@ -1788,9 +1812,39 @@
       qualityMenu.appendChild(div);
     }
     btnQuality.textContent = currentLabel;
+    btnQuality.title = "清晰度：" + currentLabel;
   }
 
+  function syncPlaylistNav(nav = playlistNav) {
+    playlistNav = nav;
+    const visible = nav.visible && !isLiveMode && !stage.classList.contains("mini-mode");
+    for (const [button, label, enabled, title] of [
+      [btnPrevEp, "上一集", nav.hasPrev, nav.prevTitle],
+      [btnNextEp, "下一集", nav.hasNext, nav.nextTitle]
+    ]) {
+      button.classList.toggle("hidden", !visible);
+      button.disabled = !visible || !enabled;
+      button.title = enabled && title ? label + "：" + title : label;
+    }
+    syncResponsiveControls();
+  }
+
+  function changeEpisode(direction) {
+    const prev = direction < 0;
+    if ((prev ? btnPrevEp : btnNextEp).disabled) return;
+    hideEndOverlay();
+    cancelHolds();
+    postToHost(prev ? "playPrevEpisode" : "playNextEpisode");
+  }
+
+  btnPrevEp.addEventListener("click", () => changeEpisode(-1));
+  btnNextEp.addEventListener("click", () => changeEpisode(1));
+
   function stopAllSessions() {
+    cancelHolds();
+    closeAllMenus();
+    shortcutHelp.close();
+    syncPlaylistNav({});
     if (activeDashController) {
       activeDashController.destroy();
       activeDashController = null;
@@ -1933,7 +1987,8 @@
     } else if (typeof s.playbackRate === "number" && Number.isFinite(s.playbackRate)) {
       const rate = clamp(s.playbackRate, 0.5, 2.0);
       video.defaultPlaybackRate = rate;
-      video.playbackRate = rate;
+      if (boostHold?.active) boostHold.previousRate = rate;
+      else video.playbackRate = rate;
       syncSpeedMenuActive(rate);
     } else if (isInitialLoad) {
       video.defaultPlaybackRate = 1.0;
@@ -1999,7 +2054,16 @@
       dmEngine.rebuildSprites();
     }
 
+    if (Number.isFinite(s.autoPlayCountdownSeconds) || isInitialLoad) {
+      const seconds = Number.isFinite(s.autoPlayCountdownSeconds)
+        ? clamp(Math.round(s.autoPlayCountdownSeconds), 3, 15) : 5;
+      if (seconds !== autoPlayCountdownSeconds) {
+        autoPlayCountdownSeconds = seconds;
+        if (endCountdownTimer && !endCountdownCancelledByUser && s.autoPlayNext !== false) startEndCountdown();
+      }
+    }
     if (typeof s.autoPlayNext === "boolean") {
+      if (!autoPlayNext && s.autoPlayNext) endCountdownCancelledByUser = false;
       autoPlayNext = s.autoPlayNext;
       try { localStorage.setItem("bilidesk_autoplay", autoPlayNext ? "1" : "0"); } catch {}
       syncAutoPlayUI();
@@ -2066,7 +2130,7 @@
       cancelEndCountdown(true);
       return;
     }
-    endCountdownTotalMs = 8000;
+    endCountdownTotalMs = autoPlayCountdownSeconds * 1000;
     endCountdownDeadlineMs = performance.now() + endCountdownTotalMs;
     if (endCountdownTrack) endCountdownTrack.classList.remove("hidden");
     if (btnEndCancelAuto) btnEndCancelAuto.classList.remove("hidden");
@@ -2197,11 +2261,12 @@
     if (isLiveMode || !endOverlay) return;
     closeAllMenus();
     endOverlayVisible = true;
-    endCountdownCancelledByUser = false;
+    endCountdownCancelledByUser = shortcutHelp.open;
     renderEndOverlay();
     endOverlay.classList.remove("hidden");
+    endOverlay.querySelector(".end-panel").scrollTop = 0;
     wakeHud();
-    if (autoPlayNext && nextUpItem) {
+    if (autoPlayNext && nextUpItem && !endCountdownCancelledByUser) {
       startEndCountdown();
     } else {
       cancelEndCountdown(true);
@@ -2330,10 +2395,11 @@
   video.addEventListener("play", () => {
     hideEndOverlay();
     syncPlayState();
+    scheduleHudHide();
   });
   video.addEventListener("pause", syncPlayState);
   video.addEventListener("loadedmetadata", () => {
-    if (!isLiveMode && video.defaultPlaybackRate && Math.abs(video.playbackRate - video.defaultPlaybackRate) > 0.01) {
+    if (!isLiveMode && !boostHold?.active && video.defaultPlaybackRate && Math.abs(video.playbackRate - video.defaultPlaybackRate) > 0.01) {
       video.playbackRate = video.defaultPlaybackRate;
     }
     reportVideoDimensions();
@@ -2350,6 +2416,7 @@
     reportVideoDimensions();
   });
   video.addEventListener("ended", () => {
+    cancelHolds();
     wakeHud();
     if (!isLiveMode) {
       showEndOverlay();
@@ -2455,8 +2522,21 @@
   progressWrap.addEventListener("mouseleave", () => hoverTip.classList.add("hidden"));
 
   // Stage hover, click, wheel volume & double click
-  window.addEventListener("mousemove", wakeHud);
-  window.addEventListener("pointermove", wakeHud);
+  function enterStage() {
+    pointerOutside = false;
+    wakeHud();
+  }
+  stage.addEventListener("mouseenter", enterStage);
+  stage.addEventListener("mouseleave", leaveStage);
+  document.documentElement.addEventListener("mouseleave", leaveStage);
+  window.addEventListener("blur", () => { cancelHolds(); leaveStage(); });
+  document.addEventListener("visibilitychange", cancelHolds);
+  window.addEventListener("cancelShortcuts", cancelHolds);
+  document.addEventListener("focusin", e => {
+    if (isEditable(e.target)) cancelHolds();
+  });
+  window.addEventListener("mousemove", enterStage);
+  window.addEventListener("pointermove", enterStage);
   controls.addEventListener("mouseenter", () => {
     isHoveringHud = true;
     wakeHud();
@@ -2476,7 +2556,7 @@
   stage.addEventListener(
     "wheel",
     (e) => {
-      if (e.target && e.target.closest && e.target.closest(".menu, .popover, .end-overlay")) return;
+      if (e.target && e.target.closest && e.target.closest(".menu, .popover, .end-overlay, dialog")) return;
       e.preventDefault();
       const delta = e.deltaY < 0 ? 0.05 : -0.05;
       applyUserVolume(video.volume + delta, false, { showToast: true, immediate: false });
@@ -2681,7 +2761,8 @@
     el.addEventListener("click", () => {
       const rate = parseFloat(el.dataset.rate);
       video.defaultPlaybackRate = rate;
-      video.playbackRate = rate;
+      if (boostHold?.active) boostHold.previousRate = rate;
+      else video.playbackRate = rate;
       syncSpeedMenuActive(rate);
       closeAllMenus();
       showOsd(`倍速 ${rate}x`);
@@ -2708,74 +2789,189 @@
     }
   });
 
-  // Keyboard shortcuts
-  window.addEventListener("keydown", (e) => {
-    if (e.ctrlKey && e.code === "KeyK") {
-      e.preventDefault();
+  // Both native shells forward key transitions here. Only this frame owns
+  // hold timers, so repeat events and focus changes cannot duplicate actions.
+  function isEditable(target) {
+    return target?.isContentEditable || target?.matches?.("input, textarea, select");
+  }
+
+  function videoAction(action) {
+    if (isLiveMode && action !== "follow" && action !== "share") return;
+    postToHost("videoAction", { action });
+    if (action === "triple") showOsd("触发一键三连");
+    if (action === "like") showOsd("正在处理点赞请求…");
+    if (action === "coin") showOsd("正在投币并点赞…");
+  }
+
+  function beginBoost() {
+    if (boostHold || isLiveMode) return;
+    boostHold = { started: performance.now(), active: false };
+    boostHold.timer = setTimeout(() => {
+      boostHold.active = true;
+      boostHold.previousRate = video.playbackRate;
+      video.playbackRate = 3;
+      boostOsd.classList.remove("hidden");
+    }, 250);
+  }
+
+  function beginLike() {
+    if (likeHold || isLiveMode) return;
+    likeHold = { started: performance.now(), active: false };
+    likeHold.timer = setTimeout(() => {
+      likeHold.active = true;
+      videoAction("triple");
+    }, 600);
+  }
+
+  function releaseKey(code, cancelled = false) {
+    if (code === "ArrowRight" && boostHold) {
+      const hold = boostHold;
+      boostHold = null;
+      clearTimeout(hold.timer);
+      if (hold.active) {
+        video.playbackRate = hold.previousRate;
+        boostOsd.classList.add("hidden");
+      } else if (!cancelled && performance.now() - hold.started < 250) {
+        video.currentTime = Math.min(video.duration || 0, (video.currentTime || 0) + 5);
+        showOsd("+5 秒");
+      }
+    }
+    if (code === "KeyQ" && likeHold) {
+      const hold = likeHold;
+      likeHold = null;
+      clearTimeout(hold.timer);
+      if (!cancelled && !hold.active) {
+        videoAction(performance.now() - hold.started >= 600 ? "triple" : "like");
+      }
+    }
+  }
+
+  function cancelHolds() {
+    releaseKey("ArrowRight", true);
+    releaseKey("KeyQ", true);
+  }
+
+  function toggleHelp() {
+    if (shortcutHelp.open) return shortcutHelp.close();
+    cancelHolds();
+    closeAllMenus();
+    if (endCountdownTimer) {
+      endCountdownCancelledByUser = true;
+      cancelEndCountdown();
+    }
+    shortcutHelp.showModal();
+    wakeHud();
+  }
+  document.getElementById("btnShortcuts").addEventListener("click", toggleHelp);
+  document.getElementById("btnCloseHelp").addEventListener("click", () => shortcutHelp.close());
+  shortcutHelp.addEventListener("close", wakeHud);
+  shortcutHelp.addEventListener("click", e => {
+    if (e.target !== shortcutHelp) return;
+    const bounds = shortcutHelp.getBoundingClientRect();
+    if (e.clientX < bounds.left || e.clientX > bounds.right ||
+        e.clientY < bounds.top || e.clientY > bounds.bottom) shortcutHelp.close();
+  });
+
+  function stepSpeed(direction) {
+    if (isLiveMode) return;
+    const options = [...speedMenu.querySelectorAll("[data-rate]")]
+      .sort((a, b) => direction * (a.dataset.rate - b.dataset.rate));
+    const rate = video.defaultPlaybackRate;
+    options.find(item => direction * (Number(item.dataset.rate) - rate) > 0.001)?.click();
+  }
+
+  function handleKey(e) {
+    if (e.isComposing || e.metaKey) return;
+    if (e.ctrlKey && !e.altKey && e.code === "KeyK") {
+      e.preventDefault?.();
+      shortcutHelp.close();
+      cancelHolds();
       postToHost("focusSearch");
       return;
     }
-    if (e.altKey && e.code === "ArrowLeft") {
-      e.preventDefault();
-      postToHost("goBack");
+    if (e.code !== "Escape" && isEditable(e.target)) return;
+    if (e.altKey && !e.ctrlKey && ["ArrowLeft", "ArrowRight"].includes(e.code)) {
+      e.preventDefault?.();
+      if (e.repeat) return;
+      cancelHolds();
+      shortcutHelp.close();
+      postToHost(e.code === "ArrowLeft" ? "goBack" : "goForward");
       return;
     }
-    if (e.altKey || e.ctrlKey || e.metaKey || e.isComposing) return;
-    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
-    switch (e.code) {
+    if (e.altKey || e.ctrlKey) return;
+    const code = e.shiftKey ? "Shift+" + e.code : e.code;
+    if (shortcutHelp.open && code !== "Escape" && code !== "Shift+Slash") return;
+    if (e.repeat && !["ArrowLeft", "ArrowUp", "ArrowDown"].includes(code)) {
+      if (code === "ArrowRight" || code === "KeyQ" || code === "Space") e.preventDefault?.();
+      return;
+    }
+    switch (code) {
       case "Space":
-      case "KeyK":
-        e.preventDefault();
-        togglePlay();
-        break;
+      case "KeyK": togglePlay(); break;
       case "ArrowLeft":
-        if (isLiveMode) break;
-        e.preventDefault();
+        if (isLiveMode) return;
         video.currentTime = Math.max(0, (video.currentTime || 0) - 5);
         showOsd("-5 秒");
         break;
-      case "ArrowRight":
-        if (isLiveMode) break;
-        e.preventDefault();
-        video.currentTime = Math.min(video.duration || 0, (video.currentTime || 0) + 5);
-        showOsd("+5 秒");
-        break;
+      case "ArrowRight": beginBoost(); break;
       case "ArrowUp":
-        e.preventDefault();
-        applyUserVolume(video.volume + 0.05, false, { showToast: true, immediate: true });
-        break;
       case "ArrowDown":
-        e.preventDefault();
-        applyUserVolume(video.volume - 0.05, false, { showToast: true, immediate: true });
+        applyUserVolume(video.volume + (code === "ArrowUp" ? 0.05 : -0.05), false,
+          { showToast: true, immediate: true });
         break;
-      case "KeyM":
-        toggleMute(true);
+      case "KeyQ": beginLike(); break;
+      case "KeyW": videoAction("coin"); break;
+      case "KeyE": videoAction("favorite"); break;
+      case "KeyS": videoAction("share"); break;
+      case "KeyG": videoAction("follow"); break;
+      case "BracketLeft":
+      case "Shift+KeyP": changeEpisode(-1); break;
+      case "BracketRight":
+      case "Shift+KeyN": changeEpisode(1); break;
+      case "Shift+Comma": stepSpeed(-1); break;
+      case "Shift+Period": stepSpeed(1); break;
+      case "KeyA": btnAudioOnly.click(); break;
+      case "KeyL": if (!isLiveMode) btnAutoPlay.click(); break;
+      case "KeyR":
+        cancelHolds();
+        if (isLiveMode) postToHost("reloadLive");
+        else replayCurrentVideo();
         break;
-      case "KeyD":
-        dmEngine.enabled = !dmEngine.enabled;
-        btnDanmaku.classList.toggle("active", dmEngine.enabled);
-        dmEnabled.checked = dmEngine.enabled;
-        if (!dmEngine.enabled) dmEngine.clearCanvas();
-        showOsd(dmEngine.enabled ? "弹幕：开" : "弹幕：关");
-        postToHost("settingsChanged", { danmakuEnabled: dmEngine.enabled });
-        break;
-      case "KeyF":
-        postToHost("toggleFullscreen");
-        break;
-      case "KeyP":
-        postToHost("toggleMiniPlayer");
-        break;
-      case "KeyT":
-        postToHost("toggleSidebar");
-        break;
-      case "Escape":
-        if (!isFullscreenMode && endOverlayVisible) {
-          hideEndOverlay();
-          break;
+      case "Slash":
+        if (!stage.classList.contains("mini-mode")) {
+          closeAllMenus();
+          wakeHud();
+          dmComposeInput.focus();
         }
-        postToHost("exitFullscreen");
         break;
+      case "Shift+Slash": toggleHelp(); break;
+      case "KeyM": toggleMute(true); break;
+      case "KeyD":
+        dmEnabled.checked = !dmEngine.enabled;
+        dmEnabled.dispatchEvent(new Event("change"));
+        break;
+      case "F12":
+      case "KeyF": postToHost("toggleFullscreen"); break;
+      case "KeyP": postToHost("toggleMiniPlayer"); break;
+      case "KeyT": postToHost("toggleSidebar"); break;
+      case "Escape":
+        cancelHolds();
+        if (shortcutHelp.open) shortcutHelp.close();
+        else if (isAnyMenuOpen()) closeAllMenus();
+        else if (endOverlayVisible) hideEndOverlay();
+        else postToHost("exitFullscreen");
+        break;
+      default: return;
     }
+    e.preventDefault?.();
+  }
+
+  window.addEventListener("keydown", handleKey);
+  window.addEventListener("keyup", e => releaseKey(e.code, isEditable(e.target)));
+  window.addEventListener("mouseup", e => {
+    if (e.button !== 3 && e.button !== 4) return;
+    e.preventDefault();
+    postToHost(e.button === 3 ? "goBack" : "goForward");
   });
 
   // WebView2 on Windows, same-origin parent on Linux.
@@ -2817,6 +3013,17 @@
           stopAllSessions();
           dmEngine.setItems([]);
           break;
+        case "showOsd":
+          if (msg.message) showOsd(msg.message);
+          break;
+        case "playlistNav":
+          syncPlaylistNav(msg);
+          break;
+        case "shortcut":
+          if (msg.phase === "cancel") cancelHolds();
+          else if (msg.phase === "up") releaseKey(msg.code);
+          else handleKey({ ...msg, target: msg.checkFocus ? document.activeElement : window });
+          break;
         case "updateSettings":
           if (msg.settings) applySettings(msg.settings, false);
           break;
@@ -2845,6 +3052,13 @@
           break;
         case "setMiniMode":
           stage.classList.toggle("mini-mode", Boolean(msg.enabled));
+          if (msg.enabled) {
+            cancelHolds();
+            shortcutHelp.close();
+            dmComposeInput.blur();
+            closeAllMenus();
+          }
+          syncPlaylistNav();
           wakeHud();
           break;
         case "setFullscreenMode":
@@ -2853,7 +3067,7 @@
           btnExitFullscreenTop.classList.toggle("hidden", !isFullscreenMode);
           iconFsEnter.classList.toggle("hidden", isFullscreenMode);
           iconFsExit.classList.toggle("hidden", !isFullscreenMode);
-          btnFullscreen.title = isFullscreenMode ? "退出全屏 (F / Esc)" : "全屏 (F)";
+          btnFullscreen.title = isFullscreenMode ? "退出全屏 (F / F12 / Esc)" : "全屏 (F / F12)";
           syncResponsiveControls();
           wakeHud();
           break;

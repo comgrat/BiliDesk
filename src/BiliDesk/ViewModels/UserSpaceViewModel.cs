@@ -21,6 +21,7 @@ public partial class UserSpaceViewModel : ObservableObject
     private readonly LinkedList<long> _spaceLru = new();
 
     private int _currentPage = 1;
+    private int _request;
 
     [ObservableProperty] private long _currentMid;
     [ObservableProperty] private UserSpaceProfile? _profile;
@@ -47,11 +48,13 @@ public partial class UserSpaceViewModel : ObservableObject
 
     public void RefreshSelfState() => OnPropertyChanged(nameof(IsSelf));
 
-    public async Task LoadSpaceAsync(long mid, string? fallbackName = null)
+    public async Task LoadSpaceAsync(long mid, string? fallbackName = null, string order = "pubdate")
     {
         if (mid <= 0) return;
+        int request = ++_request;
+        IsLoading = false;
         CurrentMid = mid;
-        SortOrder = "pubdate";
+        SortOrder = order;
         StatusMessage = string.Empty;
 
         // Instant hit from in-memory LRU cache!
@@ -77,6 +80,7 @@ public partial class UserSpaceViewModel : ObservableObject
             var profileTask = _api.GetUserSpaceProfileAsync(mid);
             var videosTask = _api.GetUserSpaceVideosAsync(mid, SortOrder, 1, 24);
             await Task.WhenAll(profileTask, videosTask);
+            if (request != _request) return;
 
             var selfUser = IsSelf ? _getCurrentUser() : null;
             var profile = profileTask.Result ?? new UserSpaceProfile
@@ -109,12 +113,15 @@ public partial class UserSpaceViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusMessage = $"加载空间失败：{ex.Message}";
+            if (request == _request) StatusMessage = $"加载空间失败：{ex.Message}";
         }
         finally
         {
-            IsLoading = false;
-            OnPropertyChanged(nameof(ShowSkeleton));
+            if (request == _request)
+            {
+                IsLoading = false;
+                OnPropertyChanged(nameof(ShowSkeleton));
+            }
         }
     }
 
@@ -122,6 +129,11 @@ public partial class UserSpaceViewModel : ObservableObject
     public async Task ChangeSortAsync(string order)
     {
         if (SortOrder == order || CurrentMid <= 0) return;
+        if (IsLoading || Profile?.Mid != CurrentMid)
+        {
+            await LoadSpaceAsync(CurrentMid, order: order);
+            return;
+        }
         SortOrder = order;
         StatusMessage = string.Empty;
 
@@ -150,10 +162,12 @@ public partial class UserSpaceViewModel : ObservableObject
 
     private async Task FetchVideosPageAsync()
     {
+        int request = ++_request;
         IsLoading = true;
         try
         {
             var page = await _api.GetUserSpaceVideosAsync(CurrentMid, SortOrder, _currentPage, 24);
+            if (request != _request) return;
             var seen = new HashSet<string>(Videos.Select(v => v.Bvid), StringComparer.OrdinalIgnoreCase);
             foreach (var v in page.Items)
             {
@@ -168,12 +182,15 @@ public partial class UserSpaceViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusMessage = $"加载投稿失败：{ex.Message}";
+            if (request == _request) StatusMessage = $"加载投稿失败：{ex.Message}";
         }
         finally
         {
-            IsLoading = false;
-            OnPropertyChanged(nameof(ShowSkeleton));
+            if (request == _request)
+            {
+                IsLoading = false;
+                OnPropertyChanged(nameof(ShowSkeleton));
+            }
         }
     }
 

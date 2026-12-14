@@ -28,6 +28,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private double _danmakuScale;
     [ObservableProperty] private double _danmakuSpeed;
     [ObservableProperty] private bool _autoPlayNext;
+    [ObservableProperty] private int _autoPlayCountdownSeconds;
     [ObservableProperty] private string _panelPlacementComments = "side";
     [ObservableProperty] private string _panelPlacementDescription = "bottom";
     [ObservableProperty] private string _panelPlacementRelated = "side";
@@ -76,6 +77,7 @@ public partial class SettingsViewModel : ObservableObject
         _danmakuScale = settings.DanmakuScale;
         _danmakuSpeed = Math.Clamp(settings.DanmakuSpeed, 0.5, 2.0);
         _autoPlayNext = settings.AutoPlayNext;
+        _autoPlayCountdownSeconds = settings.AutoPlayCountdownSeconds;
         _panelPlacementComments = AppSettings.NormalizePlacement(settings.PanelPlacementComments, "side");
         _panelPlacementDescription = AppSettings.NormalizePlacement(settings.PanelPlacementDescription, "bottom");
         _panelPlacementRelated = AppSettings.NormalizePlacement(settings.PanelPlacementRelated, "side");
@@ -110,6 +112,7 @@ public partial class SettingsViewModel : ObservableObject
             DanmakuScale = _settings.DanmakuScale;
             DanmakuSpeed = Math.Clamp(_settings.DanmakuSpeed, 0.5, 2.0);
             AutoPlayNext = _settings.AutoPlayNext;
+            AutoPlayCountdownSeconds = _settings.AutoPlayCountdownSeconds;
         }
         finally
         {
@@ -145,6 +148,14 @@ public partial class SettingsViewModel : ObservableObject
     {
         if (_isSyncing) return;
         _settings.DanmakuSpeed = Math.Round(Math.Clamp(value, 0.5, 2.0), 1);
+        _store.SaveSettings(_settings);
+        _onPlaybackSettingsChanged?.Invoke();
+    }
+
+    partial void OnAutoPlayCountdownSecondsChanged(int value)
+    {
+        if (_isSyncing) return;
+        _settings.AutoPlayCountdownSeconds = Math.Clamp(value, 3, 15);
         _store.SaveSettings(_settings);
         _onPlaybackSettingsChanged?.Invoke();
     }

@@ -122,7 +122,10 @@ video {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  z-index: 9;
+  z-index: 17;
+  max-width: 90%;
+  width: max-content;
+  overflow-wrap: anywhere;
   padding: 10px 20px;
   border-radius: 999px;
   background: rgba(14, 16, 23, 0.92);
@@ -133,6 +136,10 @@ video {
 }
 
 /* Top bar */
+.stage:not(.fullscreen-mode) .top-bar {
+  display: none;
+}
+
 .top-bar {
   position: absolute;
   top: 0;
@@ -609,6 +616,92 @@ video {
   color: #7cdbff;
 }
 
+.icon-btn:disabled {
+  opacity: .35;
+  cursor: default;
+  background: transparent;
+}
+
+#btnShortcuts { flex: none; }
+#btnQuality {
+  max-width: 104px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.compact-controls #btnQuality { max-width: 80px; }
+.ultra-compact-controls #btnQuality { max-width: 68px; }
+
+@media (max-width: 520px) {
+  .stage:not(.mini-mode) #btnTheater { display: none; }
+  .stage:not(.mini-mode) .time-sep, .stage:not(.mini-mode) #timeTotal { display: none; }
+}
+@media (max-width: 446px) {
+  .stage:not(.mini-mode) #btnMini { display: none; }
+}
+@media (max-width: 393px) {
+  .stage:not(.mini-mode) .ctrl-left:has(#btnPrevEp:not(.hidden)) .time-display { display: none; }
+}
+@media (max-width: 354px) {
+  .stage:not(.mini-mode) #btnSpeed { display: none; }
+}
+
+.boost-osd {
+  position: absolute;
+  top: 18%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 15px;
+  border-radius: 20px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  background: rgba(10, 11, 16, .8);
+  z-index: 16;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+#shortcutHelp {
+  color: #f6f7fc;
+  background: rgba(22, 24, 33, .91);
+  backdrop-filter: blur(22px);
+  border: 1px solid #ffffff24;
+  border-radius: 16px;
+  padding: 0 20px 16px;
+  width: min(620px, 94vw);
+  max-height: 90vh;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff40 transparent;
+}
+#shortcutHelp::backdrop { background: #0006; }
+#shortcutHelp header, #shortcutHelp dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#shortcutHelp header { padding: 12px 0 6px; }
+#shortcutHelp h2 { font-size: 16px; margin: 0; }
+#btnCloseHelp { font-size: 22px; }
+#shortcutHelp dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(218px, 1fr));
+  column-gap: 28px;
+  font-size: 13px;
+}
+#shortcutHelp dl div { padding: 7px 0; border-top: 1px solid #ffffff12; }
+#shortcutHelp dd {
+  margin: 0;
+  border-radius: 5px;
+  padding: 2px 7px;
+  color: #ffadc5;
+  background: #fb72991c;
+  white-space: nowrap;
+}
+
 /* Unified Sliding Toggle Switch (HUD, End Overlay & Danmaku Popover) */
 .ui-switch {
   position: relative;
@@ -693,6 +786,7 @@ video {
 }
 
 .time-display {
+  white-space: nowrap;
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
   color: #e2e6f0;
@@ -811,16 +905,16 @@ video {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px 24px 104px;
+  padding: 20px 24px 118px;
   background: radial-gradient(circle at 50% 25%, rgba(20, 24, 36, 0.84) 0%, rgba(8, 9, 14, 0.94) 100%);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  overflow-y: auto;
+  overflow: hidden;
   animation: endFadeIn 0.2s ease-out;
 }
 
 .stage.fullscreen-mode:not(.narrow-fullscreen) .end-overlay {
-  padding: 22px 24px 76px;
+  padding: 60px 24px 86px;
 }
 
 @keyframes endFadeIn {
@@ -832,11 +926,19 @@ video {
   width: 100%;
   max-width: 840px;
   max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff40 transparent;
   display: flex;
   flex-direction: column;
   gap: 14px;
   min-height: 0;
 }
+
+/* Scroll the cards inside the free space between the title and player controls. */
+.end-panel > * { flex-shrink: 0; }
+.stage:has(.end-overlay:not(.hidden)) .controls { pointer-events: none; }
+.stage:has(.end-overlay:not(.hidden)) .controls > * { pointer-events: auto; }
 
 .stage.fullscreen-mode .end-panel {
   max-width: 1040px;
@@ -1193,7 +1295,7 @@ video {
 
 /* Responsive End-Screen Layouts */
 .stage.compact-controls .end-overlay {
-  padding: 16px 16px 64px;
+  padding: 16px 16px 110px;
 }
 
 .stage.compact-controls .end-related-grid {
@@ -1220,16 +1322,20 @@ video {
 @media (max-height: 460px) {
   .end-overlay {
     align-items: flex-start;
-    padding: 14px 16px 60px;
+    padding: 14px 16px 118px;
   }
   .end-related-grid .end-card:nth-child(n+4) {
     display: none;
   }
 }
 
+.stage.fullscreen-mode.narrow-fullscreen .end-overlay {
+  padding-top: 60px;
+}
+
 /* Minimal compact end-overlay inside 320x180 mini / floating player */
 .stage.mini-mode .end-overlay {
-  padding: 10px 12px 44px;
+  padding: 8px 12px 62px;
 }
 
 .stage.mini-mode .end-panel {

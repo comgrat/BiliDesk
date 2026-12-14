@@ -102,7 +102,7 @@ module.exports = async function interactions(page) {
   await type('.watch-side', '在本地直播间发送')
   assert.deepEqual(await last('SendLiveDanmaku'), { realRoomId: '95', message: '在本地直播间发送' })
   await nav('home')
-  await click('#stop')
+  await click('#floatStop')
   assert.equal(await page.locator('#player iframe').count(), 0)
   console.log('Mock account only: login gate, likes, coin, triple, favorite changes, replies, danmaku, live chat and follow OK')
   await require('./library.cjs')(page)

@@ -14,7 +14,8 @@ const systemLight = matchMedia('(prefers-color-scheme: light)')
 const themes = ['深色剧场风', '清爽浅色风', '跟随系统']
 const mediaPages = new Set(['watchlater', 'history', 'favorites'])
 const sessionLists = new Map()
-const history = []
+const backStack = []
+const forwardStack = []
 const lastRoute = new Map()
 const defaults = { home: 'rcmd', live: 'discover', bangumi: 'my_anime', search: 'totalrank', space: 'pubdate' }
 
@@ -22,7 +23,7 @@ let user = null
 let settings = { themeMode: 0, blockedAuthors: [], blockedKeywords: [], preferredQuality: 80,
   defaultVolume: 0.85, defaultMuted: false, defaultPlaybackRate: 1,
   danmakuEnabled: true, danmakuScale: 1, danmakuSpeed: 1, danmakuOpacity: .85, danmakuAreaRatio: .65, danmakuStroke: 'heavy',
-  autoPlayNext: true,
+  autoPlayNext: true, autoPlayCountdownSeconds: 5,
   panelPlacementComments: 'side', panelPlacementDescription: 'bottom',
   panelPlacementRelated: 'side', panelPlacementDanmaku: 'side', panelPlacementPlaylist: 'side' }
 let route = {}
@@ -32,7 +33,8 @@ let toastTimer, searchGeneration = 0, sessionGeneration = 0
 let sessionKnown = false
 
 const player = createPlayer($('#player'), {
-  user: () => user, settings: () => settings, saveSettings, toast, login, space, play, back, image,
+  user: () => user, settings: () => settings, saveSettings, toast, login, space, play, back, forward, focusSearch, updateMedia, image,
+  playFromPlayer: item => route.media ? play(item) : run(() => player.play(mediaTarget(item))),
   nowPlaying: updateDock, invalidate, invalidateBangumi: () => invalidate('bangumi'),
   fullscreen: on => document.body.classList.toggle('fullscreen', on),
   mini: on => document.body.classList.toggle('mini', on)
@@ -102,22 +104,27 @@ async function run(action, control) {
 function placePlayer() {
   const floating = !!nowPlaying && route.page !== 'player'
   $('#player').hidden = !nowPlaying && route.page !== 'player'
-  $('#dock').hidden = !floating
   player.setFloating(floating)
 }
 
 function updateDock(track) {
+  // Keep an immediately resumable preview in sync when a part ends or
+  // auto-play selects another video. Never navigate away from a list here.
+  if (!route.media && track && nowPlaying && sameRoute(nextForward()?.route.media, nowPlaying.media)) {
+    const group = forwardStack.at(-1)
+    const step = { route: { page: 'player', media: track.media }, title: track.title }
+    if (track.newVideo || track.changedEpisode) {
+      forwardStack.splice(0, forwardStack.length - 1)
+      pushRoute(group, step)
+    } else group[group.length - 1] = step
+    updateHistoryButtons()
+  }
   nowPlaying = track
   placePlayer()
   if (!track) return
   const title = track.title || 'BiliDesk'
-  $('#trackTitle').textContent = $('#miniTitle').textContent = title
+  $('#miniTitle').textContent = title
   $('#floatTitle').textContent = $('#floatTitle').title = title
-  $('#trackSubtitle').textContent = track.subtitle || ''
-  $('#track').classList.toggle('playing', track.playing)
-  $('#trackCover').hidden = !track.coverUrl
-  if (track.coverUrl) $('#trackCover').src = image(track.coverUrl)
-  $('#playPause').replaceChildren(icon(track.playing ? 'Pause' : 'Play'))
 }
 
 async function restore() {
@@ -125,18 +132,51 @@ async function restore() {
   if (document.body.matches('.fullscreen')) await run(() => desk.window('exitFullscreen'))
 }
 
+function pushRoute(stack, entry) {
+  stack.push(entry)
+  if (stack.length > 100) stack.shift()
+}
+
+function currentStep() {
+  let title
+  if (route.media) title = nowPlaying?.title || '播放页'
+  else if (route.page === 'search') title = '搜索 · ' + route.keyword
+  else if (route.page === 'space') title = currentList?.profile?.name ? currentList.profile.name + '的空间' : '个人空间'
+  else title = $('#sidebar [data-page="' + route.page + '"]')?.title
+  return { route, title }
+}
+
+const sameRoute = (a, b) => JSON.stringify(a) === JSON.stringify(b)
+const nextForward = () => forwardStack.at(-1)?.at(-1)
+
+function updateHistoryButtons() {
+  for (const [id, step, verb, arrow] of [
+    ['#back', backStack.at(-1), '后退', '←'], ['#forward', nextForward(), '前进', '→']
+  ]) {
+    $(id).disabled = !step
+    $(id).title = verb + (step?.title ? '到「' + step.title + '」' : '') + ' (Alt+' + arrow + ')'
+  }
+  $('#minimizePlayer').hidden = route.page !== 'player'
+}
+
 function navigate(next, push = true, refresh = false) {
-  restore()
+  if (next.page !== 'player') restore()
   searchGeneration++
   if (currentList) currentList.scroll = viewport.scrollTop
-  if (route.page && push && route.page !== 'player' && JSON.stringify(route) !== JSON.stringify(next)) {
-    history.push(route)
-    if (history.length > 100) history.shift()
+  const sameVideo = route.media?.bvid && route.media.bvid === next.media?.bvid
+  if (route.page && push && !sameVideo && !sameRoute(route, next)) {
+    if (!route.media && next.media && sameRoute(nextForward()?.route, next)) {
+      takeForward()
+    } else {
+      pushRoute(backStack, currentStep())
+      forwardStack.length = 0
+    }
   }
   route = next
   currentList = null
   lastRoute.set(route.page, route)
-  $('#back').disabled = !history.length
+  if (route.page === 'search') $('#searchInput').value = route.keyword
+  updateHistoryButtons()
   placePlayer()
   $('#preferences').hidden = route.page !== 'settings'
   $('#browse').hidden = route.page === 'player' || !$('#preferences').hidden
@@ -151,17 +191,68 @@ function openPage(page) {
   navigate(next)
 }
 
+function restoreStep(step) {
+  if (step.route.media) play(step.route.media, false)
+  else navigate(step.route, false)
+}
+
 function back() {
-  navigate(history.pop() || { page: 'home', tab: 'rcmd' }, false)
+  if (!backStack.length) return
+  pushRoute(forwardStack, [currentStep()])
+  restoreStep(backStack.pop())
+}
+
+function takeForward() {
+  const group = forwardStack.pop()
+  pushRoute(backStack, currentStep())
+  const target = group.pop()
+  for (const step of group) pushRoute(backStack, step)
+  return target
+}
+
+function forward() {
+  if (forwardStack.length) restoreStep(takeForward())
+}
+
+function minimizePlayer() {
+  if (!route.media) return
+  $('#player').classList.remove('float-left')
+  // Fold this run of videos into one forward action. Expanding restores
+  // the intervening entries without loading their streams.
+  const start = backStack.findLastIndex(step => !step.route.media) + 1
+  const group = backStack.splice(start)
+  group.push(currentStep())
+  pushRoute(forwardStack, group)
+  navigate(backStack.pop()?.route || { page: 'home', tab: 'rcmd' }, false)
 }
 
 function space(mid) {
   if (Number(mid) > 0) navigate({ page: 'space', mid, tab: 'pubdate' })
 }
 
-function play(item) {
-  navigate({ page: 'player' })
-  return run(() => player.play(item))
+function mediaTarget(item) {
+  if (item.roomId > 0) return { roomId: item.roomId }
+  if (item.seasonId > 0 || item.epId > 0) return { seasonId: item.seasonId, epId: item.epId }
+  return { bvid: item.bvid, cid: item.cid }
+}
+
+// Resolve aliases and capture the selected part without adding a history
+// step. Switching a series to a different episode is a new media visit.
+function updateMedia(media, changedEpisode = false) {
+  if (route.page !== 'player') return
+  if (changedEpisode) {
+    pushRoute(backStack, currentStep())
+    forwardStack.length = 0
+  }
+  route = { page: 'player', media }
+  lastRoute.set('player', route)
+  updateHistoryButtons()
+}
+
+function play(item, push = true) {
+  const media = player.matches(item) ? player.current() : mediaTarget(item)
+  navigate({ page: 'player', media }, push)
+  return run(() => player.play(media))
 }
 
 async function search(rawInput) {
@@ -188,39 +279,64 @@ for (const node of $$('[data-window]')) node.onclick = () => run(async () => {
   if (typeof result === 'string' && result) throw Error(result)
 })
 $('#back').onclick = back
+$('#forward').onclick = forward
+$('#minimizePlayer').onclick = minimizePlayer
+document.addEventListener('mouseup', event => {
+  if (event.button !== 3 && event.button !== 4) return
+  event.preventDefault()
+  if (event.button === 3) back()
+  else forward()
+})
 $('#collapse').onclick = () => saveSettings({ sidebarCollapsed: !settings.sidebarCollapsed })
 $('#theme').onclick = () => {
   saveSettings({ themeMode: (settings.themeMode + 1) % 3 })
   toast('已切换至' + themes[settings.themeMode])
 }
-$('#track').onclick = $('#return').onclick = $('#floatReturn').onclick = () => openPage('player')
-$('#playPause').onclick = () => player.togglePlay()
-$('#mini').onclick = () => player.toggleMini()
-$('#stop').onclick = $('#floatStop').onclick = () => { player.stop(); updateDock(null) }
-$('#floatSide').onclick = event => {
-  const left = $('#player').classList.toggle('float-left')
-  event.currentTarget.textContent = left ? '→' : '←'
-  event.currentTarget.title = left ? '移到右下角' : '移到左下角'
-}
+$('#floatTitle').onclick = $('#floatReturn').onclick = () => play(player.current())
+$('#floatStop').onclick = () => { player.stop(); updateDock(null) }
+$('#floatSide').onclick = () => $('#player').classList.toggle('float-left')
 
 window.addEventListener('desk-mode', ({ detail }) => {
   document.body.classList.toggle('mini', detail.mini)
   document.body.classList.toggle('fullscreen', detail.fullscreen)
 })
-document.addEventListener('keydown', async event => {
+async function focusSearch() {
+  await restore()
+  $('#searchInput').focus()
+  $('#searchInput').select()
+}
+
+function handleKey(event) {
   if (event.isComposing || document.querySelector('dialog[open],:popover-open')) return
   if (event.ctrlKey && event.code === 'KeyK') {
     event.preventDefault()
-    await restore()
-    $('#searchInput').focus()
-    $('#searchInput').select()
-  } else if (event.altKey && event.code === 'ArrowLeft') {
+    return focusSearch()
+  }
+  if (event.code !== 'Escape' && (event.target?.isContentEditable ||
+      event.target?.matches?.('input,select,textarea'))) return
+  if (event.altKey && ['ArrowLeft', 'ArrowRight'].includes(event.code)) {
     event.preventDefault()
-    back()
+    if (!event.repeat) (event.code === 'ArrowLeft' ? back : forward)()
   } else if (route.page === 'player' || (nowPlaying &&
-      (document.body.matches('.mini,.fullscreen') || event.code === 'KeyP' || event.code === 'KeyF'))) {
+      (document.body.matches('.mini,.fullscreen') || ['KeyP', 'KeyF', 'F12'].includes(event.code)))) {
     player.key(event)
   }
+}
+
+document.addEventListener('keydown', handleKey)
+document.addEventListener('keyup', event => {
+  if (['ArrowRight', 'KeyQ'].includes(event.code)) player.releaseKey(event)
+})
+window.addEventListener('blur', () => player.cancelKeys())
+document.addEventListener('focusin', e => {
+  if (e.target.isContentEditable || e.target.matches('input,textarea,select')) player.cancelKeys()
+})
+window.addEventListener('desk-fullscreen-key', () => {
+  // The main process consumes F12 before Chromium. Keep editing focus intact
+  // even when the active element lives inside the same-origin player frame.
+  const active = document.activeElement
+  const target = active?.contentDocument?.activeElement || active
+  handleKey({ code: 'F12', target, preventDefault() {} })
 })
 
 // Route-specific controls. A filter change always starts a new pagination
@@ -601,7 +717,7 @@ function applyAppearance() {
 systemLight.onchange = applyAppearance
 
 const placementKeys = ['panelPlacementComments', 'panelPlacementDescription', 'panelPlacementRelated', 'panelPlacementDanmaku', 'panelPlacementPlaylist']
-const playbackSettingKeys = ['defaultVolume', 'defaultMuted', 'defaultPlaybackRate', 'danmakuEnabled', 'danmakuOpacity', 'danmakuScale', 'danmakuSpeed', 'danmakuAreaRatio', 'danmakuStroke', 'autoPlayNext']
+const playbackSettingKeys = ['defaultVolume', 'defaultMuted', 'defaultPlaybackRate', 'danmakuEnabled', 'danmakuOpacity', 'danmakuScale', 'danmakuSpeed', 'danmakuAreaRatio', 'danmakuStroke', 'autoPlayNext', 'autoPlayCountdownSeconds']
 
 function saveSettings(partial, { syncPlayer = true } = {}) {
   settings = { ...settings, ...partial }
@@ -626,6 +742,10 @@ function addBlock(key, value) {
 }
 
 function output(slider) {
+  if (slider.id === 'autoPlayCountdownSeconds') {
+    slider.nextElementSibling.value = slider.value + ' 秒'
+    return
+  }
   slider.nextElementSibling.value = (slider.id === 'danmakuScale' || slider.id === 'danmakuSpeed')
     ? Number(slider.value).toFixed(1) + 'x' : Math.round(slider.value * 100) + '%'
 }
@@ -676,8 +796,13 @@ $('#preferredQuality').onchange = e => saveSettings({ preferredQuality: Number(e
 $('#danmakuEnabled').onchange = e => saveSettings({ danmakuEnabled: e.target.checked })
 $('#autoPlayNext').onchange = e => saveSettings({ autoPlayNext: e.target.checked })
 for (const slider of $$('#preferences [type=range]')) {
-  slider.oninput = () => output(slider)
-  slider.onchange = () => saveSettings({ [slider.id]: Number(slider.value) })
+  slider.oninput = () => {
+    output(slider)
+    if (slider.id === 'autoPlayCountdownSeconds') saveSettings({ [slider.id]: Number(slider.value) })
+  }
+  slider.onchange = () => {
+    if (settings[slider.id] !== Number(slider.value)) saveSettings({ [slider.id]: Number(slider.value) })
+  }
 }
 for (const form of $$('#preferences form')) {
   form.onsubmit = event => {
@@ -719,7 +844,7 @@ async function logout() {
   player.stop()
   updateDock(null)
   setUser(null)
-  history.length = 0
+  backStack.length = forwardStack.length = 0
   lastRoute.clear()
   navigate({ page: 'home', tab: 'rcmd' }, false, true)
   toast('已退出登录')
@@ -813,6 +938,8 @@ window.addEventListener('desk-login', event => run(() => signedIn(event.detail))
 
 async function start() {
   settings = { ...settings, ...await run(() => api('LoadSettings')) }
+  settings.autoPlayCountdownSeconds = Number.isFinite(settings.autoPlayCountdownSeconds)
+    ? Math.max(3, Math.min(15, Math.round(settings.autoPlayCountdownSeconds))) : 5
   applyAppearance()
   setUser()
   const initialSession = sessionGeneration

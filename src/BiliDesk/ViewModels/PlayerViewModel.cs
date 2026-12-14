@@ -45,6 +45,8 @@ public partial class PlayerViewModel : ObservableObject
     private DateTimeOffset _lastStreamRefreshAt = DateTimeOffset.MinValue;
     private int _commentPage = 1;
     private bool _isLoadingComments;
+    private int _commentRequest;
+    private int _streamRequest;
     private int _threadPage = 1;
     private bool _isSyncingSettings;
 
@@ -111,6 +113,8 @@ public partial class PlayerViewModel : ObservableObject
     public event Action<object>? PlayerSettingsPushed;
     public event Action<object>? RelatedVideosUpdated;
     public event Action<string, long?>? OpenVideoRequested;
+    public Func<string, long?, Task>? CollectionVideoRequested { get; set; }
+    public event Action<long>? EpisodeChanging;
     public event Action? PlaybackSettingsChanged;
     public event Action<object>? DanmakuUpdated;
     public event Action<string, string>? LocalDanmakuAppended;
@@ -435,6 +439,7 @@ public partial class PlayerViewModel : ObservableObject
 
     public async Task LoadVideoAsync(string bvidOrAid, long? preferredCid = null)
     {
+        _streamRequest++;
         _loadCts?.Cancel();
         _loadCts = new CancellationTokenSource();
         var ct = _loadCts.Token;
@@ -459,6 +464,7 @@ public partial class PlayerViewModel : ObservableObject
         try
         {
             var detail = await _api.GetVideoDetailAsync(bvidOrAid, ct);
+            ct.ThrowIfCancellationRequested();
             if (detail is null)
             {
                 StatusMessage = "未找到该视频或视频已被删除。";
@@ -531,7 +537,7 @@ public partial class PlayerViewModel : ObservableObject
         }
         finally
         {
-            IsLoading = false;
+            if (!ct.IsCancellationRequested) IsLoading = false;
         }
     }
 
@@ -556,6 +562,7 @@ public partial class PlayerViewModel : ObservableObject
 
     public async Task LoadBangumiAsync(long? seasonId, long? preferredEpId = null)
     {
+        _streamRequest++;
         _loadCts?.Cancel();
         _loadCts = new CancellationTokenSource();
         var ct = _loadCts.Token;
@@ -580,6 +587,7 @@ public partial class PlayerViewModel : ObservableObject
         try
         {
             var season = await _api.GetBangumiSeasonDetailAsync(seasonId, preferredEpId, ct);
+            ct.ThrowIfCancellationRequested();
             if (season is null || season.Episodes.Count == 0)
             {
                 StatusMessage = "未找到该番剧或暂无可播放剧集（可能受地区或版权限制）。";
@@ -702,7 +710,7 @@ public partial class PlayerViewModel : ObservableObject
         }
         finally
         {
-            IsLoading = false;
+            if (!ct.IsCancellationRequested) IsLoading = false;
         }
     }
 
@@ -710,8 +718,9 @@ public partial class PlayerViewModel : ObservableObject
     {
         try
         {
-            var rel = await _api.GetVideoRelationStatusAsync(detail.Aid, detail.Bvid, preserveFollow ? 0 : detail.OwnerMid, ct);
-            if (ct.IsCancellationRequested) return;
+            var aid = detail.Aid;
+            var rel = await _api.GetVideoRelationStatusAsync(aid, detail.Bvid, preserveFollow ? 0 : detail.OwnerMid, ct);
+            if (ct.IsCancellationRequested || Detail?.Aid != aid) return;
             IsLiked = rel.IsLiked;
             IsCoined = rel.CoinsGiven > 0;
             IsFavorited = rel.IsFavorited;
@@ -767,9 +776,14 @@ public partial class PlayerViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public async Task SelectPageAsync(VideoPageItem? page)
+    public Task SelectPageAsync(VideoPageItem? page) => SwitchPageAsync(page, recordHistory: true);
+
+    internal Task RestorePageAsync(VideoPageItem page) => SwitchPageAsync(page, recordHistory: false);
+
+    private async Task SwitchPageAsync(VideoPageItem? page, bool recordHistory)
     {
         if (page is null || Detail is null || (page.Cid == CurrentPage?.Cid && page.EpId == CurrentPage?.EpId)) return;
+        if (Detail.IsBangumi && recordHistory) EpisodeChanging?.Invoke(page.EpId);
         CurrentPage = page;
         SyncCollectionCurrentFlags();
         ApplyInitialAspectRatio(Detail, page);
@@ -781,6 +795,7 @@ public partial class PlayerViewModel : ObservableObject
             Detail.Bvid = page.Bvid;
             Detail.Cid = page.Cid;
             Detail.DurationSeconds = page.DurationSeconds;
+            RelatedVideos.Clear();
             ReplyTargetComment = null;
             IsCommentThreadOpen = false;
             ActiveThreadRoot = null;
@@ -802,6 +817,7 @@ public partial class PlayerViewModel : ObservableObject
                     IsCoined = false;
                     IsFavorited = false;
                     tasks.Add(LoadRelationStatusAsync(Detail, CancellationToken.None, preserveFollow: true));
+                    tasks.Add(LoadRelatedAsync(page.Bvid, CancellationToken.None));
                 }
             }
             await Task.WhenAll(tasks);
@@ -824,7 +840,9 @@ public partial class PlayerViewModel : ObservableObject
         }
 
         var targetId = !string.IsNullOrWhiteSpace(episode.Bvid) ? episode.Bvid : $"av{episode.Aid}";
-        await LoadVideoAsync(targetId, episode.Cid > 0 ? episode.Cid : null);
+        long? cid = episode.Cid > 0 ? episode.Cid : null;
+        if (CollectionVideoRequested is { } navigate) await navigate(targetId, cid);
+        else await LoadVideoAsync(targetId, cid);
     }
 
     private int FindCurrentPageIndex()
@@ -889,28 +907,48 @@ public partial class PlayerViewModel : ObservableObject
         }
     }
 
-    public async Task PlayNextPageIfAvailableAsync()
+    private sealed record EpisodeTarget(string Title, Func<Task> Play);
+
+    private EpisodeTarget? Neighbor(int direction)
     {
-        // Priority 1: Next P / Bangumi episode within the current video/season
-        if (Pages.Count > 1)
+        int part = FindCurrentPageIndex();
+        if (part >= 0 && part + direction >= 0 && part + direction < Pages.Count)
         {
-            var idx = FindCurrentPageIndex();
-            if (idx >= 0 && idx + 1 < Pages.Count)
-            {
-                await SelectPageAsync(Pages[idx + 1]);
-                return;
-            }
+            var page = Pages[part + direction];
+            return new(page.DisplayTitle, () => SelectPageAsync(page));
         }
 
-        // Priority 2: Next episode inside the current UGC collection (合集内连播优先)
-        if (HasCollection && Detail is not null)
+        int index = FindCurrentCollectionEpisodeIndex();
+        if (index >= 0 && index + direction >= 0 && index + direction < CollectionEpisodes.Count)
         {
-            var epIdx = FindCurrentCollectionEpisodeIndex();
-            if (epIdx >= 0 && epIdx + 1 < CollectionEpisodes.Count)
-            {
-                await SelectCollectionEpisodeAsync(CollectionEpisodes[epIdx + 1]);
-                return;
-            }
+            var episode = CollectionEpisodes[index + direction];
+            if (episode.Aid > 0 || !string.IsNullOrWhiteSpace(episode.Bvid))
+                return new(episode.DisplayTitle, () => SelectCollectionEpisodeAsync(episode));
+        }
+        return null;
+    }
+
+    public object BuildPlaylistNavigation()
+    {
+        var prev = Neighbor(-1);
+        var next = Neighbor(1);
+        return new
+        {
+            type = "playlistNav", visible = HasPlaylist,
+            hasPrev = prev != null, hasNext = next != null,
+            prevTitle = prev?.Title, nextTitle = next?.Title
+        };
+    }
+
+    public Task PlayPrevEpisodeAsync() => Neighbor(-1)?.Play() ?? Task.CompletedTask;
+    public Task PlayNextEpisodeAsync() => Neighbor(1)?.Play() ?? Task.CompletedTask;
+
+    public async Task PlayNextPageIfAvailableAsync()
+    {
+        if (Neighbor(1) is { } next)
+        {
+            await next.Play();
+            return;
         }
 
         // Priority 3: First related video only after multi-P & collection finish
@@ -934,7 +972,8 @@ public partial class PlayerViewModel : ObservableObject
         danmakuSpeed = Math.Round(Math.Clamp(settings.DanmakuSpeed, 0.5, 2.0), 1),
         danmakuArea = Math.Clamp(settings.DanmakuAreaRatio, 0.2, 1.0),
         danmakuStroke = string.IsNullOrWhiteSpace(settings.DanmakuStroke) ? "heavy" : settings.DanmakuStroke,
-        autoPlayNext = settings.AutoPlayNext
+        autoPlayNext = settings.AutoPlayNext,
+        autoPlayCountdownSeconds = settings.AutoPlayCountdownSeconds
     };
 
     public void PushCurrentSettingsToPlayer()
@@ -1117,9 +1156,11 @@ public partial class PlayerViewModel : ObservableObject
     {
         if (Detail is null || CurrentPage is null) return;
 
+        int request = ++_streamRequest;
         PlayUrlInfo? playInfo = Detail.IsBangumi && CurrentPage.EpId > 0
             ? await _api.GetBangumiPlayUrlAsync(CurrentPage.EpId, CurrentPage.Cid, CurrentPage.Bvid, preferredQuality, ct)
             : await _api.GetPlayUrlAsync(Detail.Bvid, CurrentPage.Cid, preferredQuality, ct);
+        if (request != _streamRequest || ct.IsCancellationRequested) return;
         if (playInfo is null)
         {
             StatusMessage = Detail.IsBangumi
@@ -1266,7 +1307,7 @@ public partial class PlayerViewModel : ObservableObject
         try
         {
             var items = await _api.GetDanmakuAsync(cid, durationSec, ct);
-            if (ct.IsCancellationRequested) return;
+            if (ct.IsCancellationRequested || CurrentPage?.Cid != cid) return;
 
             Application.Current?.Dispatcher.Invoke(() =>
             {
@@ -1294,13 +1335,14 @@ public partial class PlayerViewModel : ObservableObject
 
     private async Task LoadCommentsAsync(long aid, bool reset, CancellationToken ct)
     {
-        if (_isLoadingComments) return;
+        if (_isLoadingComments && !reset) return;
+        int request = ++_commentRequest;
         _isLoadingComments = true;
         try
         {
             if (reset) _commentPage = 1;
             var items = await _api.GetCommentsAsync(aid, mode: CommentSortMode, page: _commentPage, ct);
-            if (ct.IsCancellationRequested) return;
+            if (ct.IsCancellationRequested || request != _commentRequest || Detail?.Aid != aid) return;
 
             Application.Current?.Dispatcher.Invoke(() =>
             {
@@ -1319,7 +1361,7 @@ public partial class PlayerViewModel : ObservableObject
         }
         finally
         {
-            _isLoadingComments = false;
+            if (request == _commentRequest) _isLoadingComments = false;
         }
     }
 
@@ -1615,7 +1657,7 @@ public partial class PlayerViewModel : ObservableObject
         try
         {
             var items = await _api.GetRelatedVideosAsync(bvid, ct);
-            if (ct.IsCancellationRequested) return;
+            if (ct.IsCancellationRequested || Detail?.Bvid != bvid) return;
             Application.Current?.Dispatcher.Invoke(() =>
             {
                 RelatedVideos.Clear();
@@ -1717,6 +1759,8 @@ public partial class PlayerViewModel : ObservableObject
 
     public void Stop()
     {
+        _streamRequest++;
+        IsLoading = false;
         _loadCts?.Cancel();
         IsPlaying = false;
         StopRequested?.Invoke();

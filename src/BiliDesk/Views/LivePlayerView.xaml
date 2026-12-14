@@ -247,7 +247,7 @@
                             </StackPanel>
                         </Grid>
 
-                        <!-- Row 2: Live Actions (Left) | Mini & Chat Toggle (Right) -->
+                        <!-- Row 2: Live Actions (Left) | Chat Toggle (Right) -->
                         <Grid Margin="0,9,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -340,16 +340,6 @@
                                     </Style>
                                 </StackPanel.Style>
 
-                                <Button Style="{StaticResource YtLivePillStyle}"
-                                        Margin="0,0,6,5"
-                                        Padding="11,5.5"
-                                        ToolTip="置顶迷你小窗 (P)"
-                                        Command="{Binding DataContext.ToggleMiniPlayerCommand, RelativeSource={RelativeSource AncestorType=Window}}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Path Data="{StaticResource GeoMiniPlayer}" Fill="{DynamicResource TextSecondaryBrush}" Width="12.5" Height="12.5" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center" />
-                                        <TextBlock Text="小窗" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
                                 <Button x:Name="ChatPanelToggleButton"
                                         ToolTip="折叠 / 展开聊天室 (T)"
                                         Command="{Binding ToggleChatPanelCommand}">

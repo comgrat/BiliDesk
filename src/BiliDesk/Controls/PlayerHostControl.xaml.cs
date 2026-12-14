@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Web.WebView2.Core;
 
 namespace BiliDesk.Controls;
@@ -81,7 +82,10 @@ public partial class PlayerHostControl : UserControl
             WebPlayer.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
             WebPlayer.CoreWebView2.Settings.IsStatusBarEnabled = false;
             WebPlayer.CoreWebView2.Settings.IsZoomControlEnabled = false;
-            WebPlayer.CoreWebView2.Settings.AreDevToolsEnabled = true;
+            WebPlayer.CoreWebView2.Settings.AreDevToolsEnabled = false;
+            // WebView2's WPF wrapper forwards AcceleratorKeyPressed as PreviewKeyDown.
+            // Consume F12 before the browser and let the frame check editable focus.
+            WebPlayer.PreviewKeyDown += OnPlayerAccelerator;
 
             WebPlayer.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
             WebPlayer.CoreWebView2.Navigate(_playerPageUrl);
@@ -96,10 +100,37 @@ public partial class PlayerHostControl : UserControl
         }
     }
 
+    private void OnPlayerAccelerator(object sender, KeyEventArgs e)
+    {
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var alt = Keyboard.Modifiers == ModifierKeys.Alt;
+        var code = (key, alt) switch
+        {
+            (Key.F12, false) when Keyboard.Modifiers == ModifierKeys.None => "F12",
+            (Key.Left, true) => "ArrowLeft",
+            (Key.Right, true) => "ArrowRight",
+            _ => null
+        };
+        if (code is null) return;
+        e.Handled = true;
+        if (!e.IsRepeat)
+            Dispatcher.BeginInvoke(() => SendMessageIfReady(new
+            {
+                type = "shortcut", code, altKey = alt, checkFocus = true
+            }));
+    }
+
+    public void SendShortcut(string code, string phase = "down", bool shiftKey = false)
+    {
+        if (code == "Slash" && phase == "down" && _isReady) WebPlayer.Focus();
+        SendMessageIfReady(new { type = "shortcut", code, phase, shiftKey });
+    }
+
     private void OnWebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         try
         {
+            if (!string.Equals(e.Source, _playerPageUrl, StringComparison.Ordinal)) return;
             using var doc = JsonDocument.Parse(e.WebMessageAsJson);
             var root = doc.RootElement;
             var type = root.TryGetProperty("type", out var t) ? t.GetString() : null;
@@ -111,8 +142,23 @@ public partial class PlayerHostControl : UserControl
                     (Window.GetWindow(this) as Views.MainWindow)?.FocusSearch();
                     break;
                 case "goBack":
-                    if (Window.GetWindow(this)?.DataContext is ViewModels.MainViewModel { CanGoBack: true } main)
-                        main.GoBack();
+                case "goForward":
+                    if (Window.GetWindow(this)?.DataContext is ViewModels.MainViewModel main)
+                    {
+                        if (type == "goBack") _ = main.GoBackAsync();
+                        else _ = main.GoForwardAsync();
+                    }
+                    break;
+                case "playPrevEpisode":
+                case "playNextEpisode":
+                    if (DataContext is ViewModels.PlayerViewModel player)
+                        _ = type == "playPrevEpisode" ? player.PlayPrevEpisodeAsync() : player.PlayNextEpisodeAsync();
+                    break;
+                case "videoAction":
+                    if (Window.GetWindow(this)?.DataContext is ViewModels.MainViewModel vm &&
+                        root.TryGetProperty("action", out var action) && action.GetString() is { } name &&
+                        (vm.IsNowPlayingLive ? ReferenceEquals(DataContext, vm.LivePlayerVm) : ReferenceEquals(DataContext, vm.PlayerVm)))
+                        vm.ExecutePlayerAction(name);
                     break;
                 case "ready":
                     _isReady = true;

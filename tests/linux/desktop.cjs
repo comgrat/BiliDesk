@@ -13,7 +13,14 @@ function dash(type, codecs) {
     initRange: '0-' + (start - 1), indexRange: start + '-' + end }
 }
 
-async function test() {
+const errors = []
+function observePage() {
+  page.setDefaultTimeout(12000)
+  page.on('pageerror', e => { errors.push(e.message); console.error(e) })
+  page.on('console', e => { if (['warning', 'error'].includes(e.type())) console.log(e.text().slice(0, 200)) })
+}
+
+async function connectAppImage() {
   for (let i = 0; i < 90 && !page; i++) {
     await delay(500)
     try {
@@ -22,10 +29,7 @@ async function test() {
     } catch {}
   }
   assert(page, 'AppImage did not open the main window')
-  page.setDefaultTimeout(12000)
-  const errors = []
-  page.on('pageerror', e => { errors.push(e.message); console.error(e) })
-  page.on('console', e => { if (['warning', 'error'].includes(e.type())) console.log(e.text().slice(0, 200)) })
+  observePage()
   await page.waitForFunction(() => window.desk)
   const local = await page.evaluate(async () => {
     const api = window.desk.api
@@ -39,6 +43,7 @@ async function test() {
     return { id, volume: settings.defaultVolume, cache, cleared }
   })
   assert.deepEqual(local, { id: 'BV1xx411c7mD', volume: 0.85, cache: 'test', cleared: null })
+  assert.equal(await page.evaluate(async () => (await window.desk.api('LoadSettings')).autoPlayCountdownSeconds), 5)
   assert.equal((await fetch(page.url())).status, 403)
   await assert.rejects(page.evaluate(() => window.desk.api('ExportSession')))
   console.log('Native IPC, settings, cache, private port and API permissions OK')
@@ -74,10 +79,23 @@ async function test() {
     }
     // Only fixture-account screenshots may be uploaded.
     await page.locator('#sidebar [data-page=home]').click()
-    if (await page.locator('#stop').isVisible()) await page.locator('#stop').click()
+    if (await page.locator('#floatStop').isVisible()) await page.locator('#floatStop').click()
     await page.locator('#player iframe').waitFor({ state: 'detached' })
   }
   await page.evaluate(() => window.desk.api('ClearCache'))
+}
+
+async function test() {
+  if (process.argv.includes('--renderer-only')) {
+    browser = await chromium.launch({
+      channel: process.platform === 'win32' ? 'msedge' : undefined,
+      args: ['--autoplay-policy=no-user-gesture-required']
+    })
+    page = await require('./renderer.cjs')(browser)
+    observePage()
+  } else {
+    await connectAppImage()
+  }
 
   await page.addInitScript(tracks => { window.tracks = tracks }, {
     video: dash('video', 'avc1.640028'), audio: dash('audio', 'mp4a.40.2')
@@ -233,7 +251,7 @@ async function test() {
   await see('.watch-side')
   await samePlayback()
   await nav('home')
-  await click('#return')
+  await click('#floatTitle')
   await playing()
   await samePlayback()
   await nav('home')
@@ -263,6 +281,7 @@ async function test() {
   console.log('Video and live floating playback, uninterrupted progress, position, shortcuts, return and stop OK')
   console.log('Series, HLS-fMP4 A/V and live chat OK')
   await require('./interactions.cjs')(page)
+  await require('./playback.cjs')(page)
   assert.deepEqual(errors, [])
   await page.evaluate(() => window.desk.window('close')).catch(() => {})
 }

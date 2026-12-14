@@ -20,6 +20,7 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     private readonly List<(string Text, DateTimeOffset SentAt)> _recentSelfSent = [];
 
     private CancellationTokenSource? _loadCts;
+    private int _streamRequest;
     private int _currentQuality = 10000;
 
     [ObservableProperty] private LiveRoomDetail? _detail;
@@ -103,11 +104,13 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
 
     public async Task LoadRoomAsync(long roomId)
     {
+        _streamRequest++;
         _loadCts?.Cancel();
         _loadCts = new CancellationTokenSource();
         var ct = _loadCts.Token;
 
         await _danmakuClient.DisconnectAsync();
+        if (ct.IsCancellationRequested) return;
         ChatMessages.Clear();
         _recentSelfSent.Clear();
         StatusMessage = string.Empty;
@@ -120,6 +123,7 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
         try
         {
             var detail = await _api.GetLiveRoomDetailAsync(roomId, ct);
+            ct.ThrowIfCancellationRequested();
             if (detail is null)
             {
                 StatusMessage = $"未找到直播间 {roomId}。";
@@ -155,7 +159,7 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
         }
         finally
         {
-            IsLoading = false;
+            if (!ct.IsCancellationRequested) IsLoading = false;
         }
     }
 
@@ -183,7 +187,9 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     {
         if (Detail is null) return;
 
+        int request = ++_streamRequest;
         var playInfo = await _api.GetLivePlayInfoAsync(realRoomId, quality, ct);
+        if (ct.IsCancellationRequested || request != _streamRequest || Detail?.RoomId != realRoomId) return;
         if (playInfo is null || playInfo.Streams.Count == 0)
         {
             StatusMessage = "无法获取直播流地址（主播可能已下播或直播间受限）。";
@@ -517,6 +523,8 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
 
     public void Stop()
     {
+        _streamRequest++;
+        IsLoading = false;
         _loadCts?.Cancel();
         IsPlaying = false;
         ChatConnectionState = "disconnected";

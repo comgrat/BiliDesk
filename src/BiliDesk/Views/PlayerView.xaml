@@ -334,7 +334,7 @@
                             </StackPanel>
                         </Grid>
 
-                        <!-- Row 2: Engagement Pills (Left) + Mini & Sidebar Toggles (Right) -->
+                        <!-- Row 2: Engagement Pills (Left) + Sidebar Toggle (Right) -->
                         <Grid Margin="0,9,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -486,7 +486,7 @@
                                 </Button>
                             </WrapPanel>
 
-                            <!-- Right Window Controls: Mini + Sidebar Toggle -->
+                            <!-- Right Window Controls: Sidebar Toggle -->
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
                                 <StackPanel.Style>
                                     <Style TargetType="StackPanel">
@@ -504,16 +504,6 @@
                                     </Style>
                                 </StackPanel.Style>
 
-                                <Button Style="{StaticResource YtPillButtonStyle}"
-                                        Margin="0,0,6,5"
-                                        Padding="11,5.5"
-                                        ToolTip="置顶迷你小窗 (P)"
-                                        Command="{Binding DataContext.ToggleMiniPlayerCommand, RelativeSource={RelativeSource AncestorType=Window}}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Path Data="{StaticResource GeoMiniPlayer}" Fill="{DynamicResource TextSecondaryBrush}" Width="12.5" Height="12.5" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center" />
-                                        <TextBlock Text="小窗" VerticalAlignment="Center" />
-                                    </StackPanel>
-                                </Button>
                                 <Button x:Name="SidebarToggleButton"
                                         ToolTip="折叠 / 展开右侧栏 (T)"
                                         Visibility="{Binding HasSideModules, Converter={StaticResource BoolToVis}}"

@@ -14,7 +14,9 @@ public partial class MainViewModel : ObservableObject
     private readonly ExternalAuthService _externalAuth;
     private readonly ThemeService _themeService;
     private readonly AppSettings _settings;
-    private readonly Stack<string> _navBackStack = new();
+    private readonly NavigationHistory _history = new();
+    private NavigationEntry? _currentMedia;
+    private int _searchRequest;
 
     private CancellationTokenSource? _toastCts;
 
@@ -30,6 +32,10 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _toastMessage = string.Empty;
     [ObservableProperty] private bool _isToastVisible;
     [ObservableProperty] private bool _canGoBack;
+    [ObservableProperty] private bool _canGoForward;
+    public string BackHint => HistoryHint("后退", "←", _history.BackTitle);
+    public string ForwardHint => HistoryHint("前进", "→", _history.ForwardTitle);
+    public bool IsPlayerPage => ActiveSection is "player" or "liveplayer";
 
     public HomeViewModel HomeVm { get; }
     public DynamicViewModel DynamicVm { get; }
@@ -57,24 +63,19 @@ public partial class MainViewModel : ObservableObject
         && !IsChromeHidden;
     public bool IsNowPlayingLive => ActiveMediaKind == "live";
     public bool HidePlayerChrome => IsChromeHidden || ShowNowPlayingBar;
-    public bool ShowVideoSurface => ActiveSection == "player" || (ShowNowPlayingBar && ActiveMediaKind == "video");
-    public bool ShowLiveSurface => ActiveSection == "liveplayer" || (ShowNowPlayingBar && IsNowPlayingLive);
-    public bool NowPlayingIsPlaying => ActiveMediaKind == "live" ? LivePlayerVm.IsPlaying : PlayerVm.IsPlaying;
-    public string NowPlayingTitle => ActiveMediaKind == "live"
-        ? (LivePlayerVm.Detail?.Title ?? "正在直播")
-        : (PlayerVm.Detail?.Title ?? "正在播放");
-    public string NowPlayingSubtitle => ActiveMediaKind == "live"
-        ? $"{LivePlayerVm.Detail?.AnchorName} · 房间 {LivePlayerVm.Detail?.RoomId}"
-        : (PlayerVm.Detail?.IsBangumi == true
-            ? $"{PlayerVm.CurrentPage?.DisplayTitle} · {PlayerVm.Detail.TypeName}"
-            : $"{PlayerVm.Detail?.OwnerName} · {PlayerVm.Detail?.Bvid}");
-    public string NowPlayingCover => ActiveMediaKind == "live"
-        ? (LivePlayerVm.Detail?.CoverUrl ?? string.Empty)
-        : (PlayerVm.Detail?.CoverUrl ?? string.Empty);
-
-    public string ActiveMiniTitle => ActiveSection == "liveplayer"
-        ? (LivePlayerVm.Detail?.Title ?? "BiliDesk 直播小窗")
-        : (PlayerVm.Detail?.Title ?? "BiliDesk 置顶小窗");
+    public bool ShowVideoSurface => IsPlayerPage ? ActiveSection == "player" : ActiveMediaKind == "video";
+    public bool ShowLiveSurface => IsPlayerPage ? ActiveSection == "liveplayer" : IsNowPlayingLive;
+    public string NowPlayingTitle
+    {
+        get
+        {
+            if (IsNowPlayingLive) return LivePlayerVm.Detail?.Title ?? "直播间";
+            var title = PlayerVm.Detail?.Title ?? "视频";
+            return PlayerVm.Pages.Count > 1 && PlayerVm.CurrentPage is { } page
+                ? $"{title} · {page.DisplayTitle}"
+                : title;
+        }
+    }
 
     public string UserDisplayName => IsLoggedIn && CurrentUser is not null ? CurrentUser.UserName : "点击登录 B 站";
     public string UserSubLabel => IsLoggedIn && CurrentUser is not null
@@ -91,6 +92,7 @@ public partial class MainViewModel : ObservableObject
         && UserSpaceVm.CurrentMid == CurrentUser.Mid;
 
     public event Action? LoginDialogRequested;
+    public event Action<string>? PlayerToastRequested;
     public event Action<bool>? FullscreenChanged;
     public event Action<bool>? MiniPlayerChanged;
 
@@ -142,6 +144,12 @@ public partial class MainViewModel : ObservableObject
             SettingsVm.SyncFromSettings();
             PlayerVm.SyncFromSettings();
         };
+        PlayerVm.CollectionVideoRequested = PlayFromPlayerAsync;
+        PlayerVm.EpisodeChanging += epId =>
+        {
+            if (IsPlayerPage && PlayerVm.Detail is { IsBangumi: true } series)
+                RecordNavigation(new SeriesEntry(series.SeasonId, epId));
+        };
         PlayerVm.BangumiFollowChanged += () => BangumiVm.InvalidateMyFollowCaches();
 
         UserSpaceVm.PropertyChanged += (_, e) =>
@@ -154,29 +162,44 @@ public partial class MainViewModel : ObservableObject
 
         PlayerVm.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(PlayerViewModel.IsPlaying) or nameof(PlayerViewModel.Detail) or nameof(PlayerViewModel.CurrentPage))
+            if (e.PropertyName == nameof(PlayerViewModel.CurrentPage) &&
+                PlayerVm.Detail is { } detail && PlayerVm.CurrentPage is { } page)
+            {
+                SetCurrentMedia(detail.IsBangumi
+                    ? new SeriesEntry(detail.SeasonId, page.EpId)
+                    : new VideoEntry(detail.Bvid, page.Cid));
+            }
+            if (e.PropertyName is nameof(PlayerViewModel.Detail) or nameof(PlayerViewModel.CurrentPage))
             {
                 RaiseNowPlayingProperties();
             }
         };
         LivePlayerVm.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(LivePlayerViewModel.IsPlaying) or nameof(LivePlayerViewModel.Detail))
+            if (e.PropertyName == nameof(LivePlayerViewModel.Detail) && LivePlayerVm.Detail is { } room)
+                SetCurrentMedia(new LiveEntry(room.RoomId));
+            if (e.PropertyName is nameof(LivePlayerViewModel.Detail))
             {
                 RaiseNowPlayingProperties();
             }
         };
     }
 
+    private void SetCurrentMedia(NavigationEntry entry)
+    {
+        if (!IsPlayerPage)
+        {
+            _history.UpdatePreview(_currentMedia, entry, NowPlayingTitle);
+            UpdateHistoryButtons();
+        }
+        _currentMedia = entry;
+    }
+
     private void RaiseNowPlayingProperties()
     {
         RaiseSurfaceProperties();
         OnPropertyChanged(nameof(IsNowPlayingLive));
-        OnPropertyChanged(nameof(NowPlayingIsPlaying));
         OnPropertyChanged(nameof(NowPlayingTitle));
-        OnPropertyChanged(nameof(NowPlayingSubtitle));
-        OnPropertyChanged(nameof(NowPlayingCover));
-        OnPropertyChanged(nameof(ActiveMiniTitle));
     }
 
     private void RaiseSurfaceProperties()
@@ -192,6 +215,7 @@ public partial class MainViewModel : ObservableObject
     partial void OnActiveSectionChanged(string value)
     {
         OnPropertyChanged(nameof(IsLibrarySection));
+        OnPropertyChanged(nameof(IsPlayerPage));
         OnPropertyChanged(nameof(IsViewingMySpace));
         RaiseNowPlayingProperties();
     }
@@ -258,64 +282,147 @@ public partial class MainViewModel : ObservableObject
         ExitMiniPlayer();
     }
 
+    private BrowseEntry BrowseState(string section) => section switch
+    {
+        "home" => new("home", HomeVm.ActiveFeedTab),
+        "popular" => new("home", "popular"),
+        "live" => new(section, LiveVm.ActiveTab, Filter: LiveVm.SelectedAreaId),
+        "bangumi" => new(section, BangumiVm.ActiveTab, Filter: BangumiVm.ActiveTab switch
+        {
+            "timeline" => BangumiVm.TimelineType,
+            "popular" => BangumiVm.PopularSeasonType,
+            _ => BangumiVm.FollowStatusFilter
+        }),
+        "search" => new(section, SearchVm.SortOrder, SearchVm.Keyword),
+        "space" => new(section, UserSpaceVm.SortOrder, Mid: UserSpaceVm.CurrentMid),
+        _ => new(section)
+    };
+
+    // Snapshot the actual tab/part when leaving. A part change only edits the
+    // current video entry, while a new video or series episode creates a visit.
+    private NavigationEntry CurrentEntry => IsPlayerPage
+        ? _currentMedia ?? new BrowseEntry("home")
+        : BrowseState(ActiveSection);
+
+    private static string HistoryHint(string verb, string arrow, string? title) =>
+        string.IsNullOrWhiteSpace(title) ? $"{verb} (Alt+{arrow})" : $"{verb}到「{title}」 (Alt+{arrow})";
+
+    private string CurrentTitle => ActiveSection switch
+    {
+        "player" or "liveplayer" => NowPlayingTitle,
+        "search" => $"搜索 · {SearchVm.Keyword}",
+        "space" => UserSpaceVm.Profile?.Name is { Length: > 0 } name ? $"{name}的空间" : "个人空间",
+        "settings" => "偏好设置",
+        "dynamic" => "关注动态",
+        "live" => "正在直播",
+        "bangumi" => "追番追剧",
+        "watchlater" => "稍后再看",
+        "history" => "观看历史",
+        "favorites" => "我的收藏夹",
+        _ => "首页推荐"
+    };
+
+    private void UpdateHistoryButtons()
+    {
+        CanGoBack = _history.CanGoBack;
+        CanGoForward = _history.CanGoForward;
+        OnPropertyChanged(nameof(BackHint));
+        OnPropertyChanged(nameof(ForwardHint));
+    }
+
+    private void RecordNavigation(NavigationEntry next)
+    {
+        _searchRequest++;
+        _history.Visit(CurrentEntry, next, CurrentTitle);
+        UpdateHistoryButtons();
+    }
+
     [RelayCommand]
-    public async Task NavigateAsync(string section)
+    public Task NavigateAsync(string section) => OpenBrowseAsync(BrowseState(section));
+
+    private async Task OpenBrowseAsync(BrowseEntry next, bool recordHistory = true, string? fallbackName = null)
     {
         ExitWindowModesForNavigation();
+        if (recordHistory) RecordNavigation(next);
+        ActiveSection = next.Section;
 
-        if (ActiveSection != section && ActiveSection is not ("player" or "liveplayer"))
-        {
-            _navBackStack.Push(ActiveSection);
-            CanGoBack = _navBackStack.Count > 0;
-        }
-
-        ActiveSection = section;
-
-        switch (section)
+        switch (next.Section)
         {
             case "home":
-                await HomeVm.EnsureLoadedAsync();
-                break;
-            case "popular":
-                ActiveSection = "home";
-                await HomeVm.SwitchFeedTabAsync("popular");
+                if (next.Tab != null && next.Tab != HomeVm.ActiveFeedTab)
+                    await HomeVm.SwitchFeedTabAsync(next.Tab);
+                else if (recordHistory) await HomeVm.EnsureLoadedAsync();
                 break;
             case "dynamic":
-                await DynamicVm.EnsureLoadedAsync();
+                if (recordHistory) await DynamicVm.EnsureLoadedAsync();
                 break;
             case "live":
+                LiveVm.SelectedAreaId = next.Filter;
+                LiveVm.ActiveTab = next.Tab ?? "discover";
                 await LiveVm.EnsureLoadedAsync();
                 break;
             case "bangumi":
-                await BangumiVm.EnsureLoadedAsync();
+                if (next.Tab != null && next.Tab != BangumiVm.ActiveTab)
+                {
+                    if (next.Tab == "timeline") BangumiVm.TimelineType = next.Filter;
+                    else if (next.Tab == "popular") BangumiVm.PopularSeasonType = next.Filter;
+                    else BangumiVm.FollowStatusFilter = next.Filter;
+                    await BangumiVm.SwitchTabAsync(next.Tab);
+                }
+                else if (next.Filter != BrowseState("bangumi").Filter)
+                {
+                    var filter = next.Filter.ToString();
+                    await (next.Tab switch
+                    {
+                        "timeline" => BangumiVm.SelectTimelineTypeAsync(filter),
+                        "popular" => BangumiVm.SelectPopularTypeAsync(filter),
+                        _ => BangumiVm.SelectFollowStatusAsync(filter)
+                    });
+                }
+                else await BangumiVm.EnsureLoadedAsync();
                 break;
             case "watchlater":
-                await LibraryVm.OpenTabAsync("watchlater");
-                break;
             case "history":
-                await LibraryVm.OpenTabAsync("history");
-                break;
             case "favorites":
-                await LibraryVm.OpenTabAsync("favorites");
+                await LibraryVm.OpenTabAsync(next.Section);
+                break;
+            case "search":
+                SearchInput = next.Keyword;
+                if (recordHistory || next.Keyword != SearchVm.Keyword || next.Tab != SearchVm.SortOrder)
+                {
+                    SearchVm.SortOrder = next.Tab ?? "totalrank";
+                    await SearchVm.SearchAsync(next.Keyword);
+                }
+                break;
+            case "space":
+                if (recordHistory || next.Mid != UserSpaceVm.CurrentMid || next.Tab != UserSpaceVm.SortOrder)
+                    await UserSpaceVm.LoadSpaceAsync(next.Mid, fallbackName, next.Tab ?? "pubdate");
                 break;
         }
     }
 
     [RelayCommand]
-    public void GoBack()
-    {
-        ExitWindowModesForNavigation();
+    public Task GoBackAsync() => RestoreEntryAsync(_history.Back(CurrentEntry, CurrentTitle));
 
-        if (_navBackStack.Count > 0)
-        {
-            ActiveSection = _navBackStack.Pop();
-            CanGoBack = _navBackStack.Count > 0;
-        }
-        else
-        {
-            ActiveSection = "home";
-            CanGoBack = false;
-        }
+    [RelayCommand]
+    public Task GoForwardAsync() => RestoreEntryAsync(_history.Forward(CurrentEntry, CurrentTitle));
+
+    private Task RestoreEntryAsync(NavigationEntry? entry)
+    {
+        UpdateHistoryButtons();
+        if (entry == null) return Task.CompletedTask;
+        _searchRequest++;
+        return entry is BrowseEntry browse
+            ? OpenBrowseAsync(browse, recordHistory: false)
+            : OpenMediaAsync(entry, recordHistory: false);
+    }
+
+    [RelayCommand]
+    public Task MinimizePlayerAsync()
+    {
+        if (!IsPlayerPage) return Task.CompletedTask;
+        PreviewOnLeft = false;
+        return RestoreEntryAsync(_history.Collapse(CurrentEntry, CurrentTitle));
     }
 
     [RelayCommand]
@@ -340,23 +447,16 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
+        var request = ++_searchRequest;
         var resolved = await _api.ResolveVideoIdentifierAsync(text);
+        if (request != _searchRequest) return;
         if (!string.IsNullOrEmpty(resolved))
         {
             await OpenVideoByIdAsync(resolved);
             return;
         }
 
-        ExitWindowModesForNavigation();
-
-        if (ActiveSection != "search" && ActiveSection is not ("player" or "liveplayer"))
-        {
-            _navBackStack.Push(ActiveSection);
-            CanGoBack = _navBackStack.Count > 0;
-        }
-
-        ActiveSection = "search";
-        await SearchVm.SearchAsync(text);
+        await OpenBrowseAsync(new BrowseEntry("search", SearchVm.SortOrder, text));
     }
 
     [RelayCommand]
@@ -366,35 +466,12 @@ public partial class MainViewModel : ObservableObject
         await OpenVideoByIdAsync(card.Bvid, card.Cid > 0 ? card.Cid : null);
     }
 
-    public async Task OpenVideoByIdAsync(string bvidOrAid, long? cid = null)
-    {
-        if (ActiveSection is not ("player" or "liveplayer"))
-        {
-            _navBackStack.Push(ActiveSection);
-            CanGoBack = _navBackStack.Count > 0;
-        }
+    // Commands from the player can also arrive while it floats above a list.
+    public Task PlayFromPlayerAsync(string bvid, long? cid) =>
+        OpenMediaAsync(new VideoEntry(bvid, cid), background: !IsPlayerPage && ActiveMediaKind == "video");
 
-        // If the exact same video is already playing in background, resume it instantly with ZERO reload!
-        if (ActiveMediaKind == "video"
-            && PlayerVm.Detail is not null
-            && string.Equals(PlayerVm.Detail.Bvid, bvidOrAid, StringComparison.OrdinalIgnoreCase)
-            && (!cid.HasValue || PlayerVm.CurrentPage?.Cid == cid.Value))
-        {
-            ActiveSection = "player";
-            return;
-        }
-
-        if (ActiveMediaKind == "live")
-        {
-            LivePlayerVm.Stop();
-        }
-
-        ActiveSection = "player";
-        ActiveMediaKind = "video";
-        LibraryVm.InvalidateHistory();
-        await PlayerVm.LoadVideoAsync(bvidOrAid, cid);
-        RaiseNowPlayingProperties();
-    }
+    public Task OpenVideoByIdAsync(string bvidOrAid, long? cid = null) =>
+        OpenMediaAsync(new VideoEntry(bvidOrAid, cid));
 
     [RelayCommand]
     public async Task OpenBangumiAsync(BangumiCard? card)
@@ -405,37 +482,8 @@ public partial class MainViewModel : ObservableObject
             card.EpisodeId > 0 ? card.EpisodeId : null);
     }
 
-    public async Task OpenBangumiByIdAsync(long? seasonId, long? epId = null)
-    {
-        if (seasonId is not > 0 && epId is not > 0) return;
-
-        if (ActiveSection is not ("player" or "liveplayer"))
-        {
-            _navBackStack.Push(ActiveSection);
-            CanGoBack = _navBackStack.Count > 0;
-        }
-
-        // Instant zero-reload resume if this exact bangumi season/episode is already playing in background
-        if (ActiveMediaKind == "video"
-            && PlayerVm.Detail is { IsBangumi: true } d
-            && ((seasonId is > 0 && d.SeasonId == seasonId.Value) || (epId is > 0 && PlayerVm.CurrentPage?.EpId == epId.Value))
-            && (epId is not > 0 || PlayerVm.CurrentPage?.EpId == epId.Value))
-        {
-            ActiveSection = "player";
-            return;
-        }
-
-        if (ActiveMediaKind == "live")
-        {
-            LivePlayerVm.Stop();
-        }
-
-        ActiveSection = "player";
-        ActiveMediaKind = "video";
-        LibraryVm.InvalidateHistory();
-        await PlayerVm.LoadBangumiAsync(seasonId, epId);
-        RaiseNowPlayingProperties();
-    }
+    public Task OpenBangumiByIdAsync(long? seasonId, long? epId = null) =>
+        seasonId is > 0 || epId is > 0 ? OpenMediaAsync(new SeriesEntry(seasonId, epId)) : Task.CompletedTask;
 
     [RelayCommand]
     public void BangumiCardCopyLink(BangumiCard? card)
@@ -465,32 +513,72 @@ public partial class MainViewModel : ObservableObject
         await OpenLiveRoomByIdAsync(card.RoomId);
     }
 
-    public async Task OpenLiveRoomByIdAsync(long roomId)
+    public Task OpenLiveRoomByIdAsync(long roomId) =>
+        roomId > 0 ? OpenMediaAsync(new LiveEntry(roomId)) : Task.CompletedTask;
+
+    private async Task OpenMediaAsync(NavigationEntry next, bool recordHistory = true, bool background = false)
     {
-        if (roomId <= 0) return;
-        if (ActiveSection is not ("player" or "liveplayer"))
+        var current = _currentMedia;
+        if (next is VideoEntry target && current is VideoEntry loaded &&
+            PlayerVm.Detail is { Aid: > 0 } detail && detail.Bvid == loaded.Bvid &&
+            target.Bvid.Equals($"av{detail.Aid}", StringComparison.OrdinalIgnoreCase))
+            next = target with { Bvid = loaded.Bvid };
+        var resume = ActiveMediaKind != "none" && (current, next) switch
         {
-            _navBackStack.Push(ActiveSection);
-            CanGoBack = _navBackStack.Count > 0;
-        }
-
-        // If the exact same live room is already streaming in background, resume instantly with ZERO reload!
-        if (ActiveMediaKind == "live"
-            && LivePlayerVm.Detail is not null
-            && (LivePlayerVm.Detail.RoomId == roomId || LivePlayerVm.Detail.ShortId == roomId))
+            (VideoEntry a, VideoEntry b) => a.SameVideo(b) && (b.Cid is not > 0 || a.Cid == b.Cid),
+            (SeriesEntry a, SeriesEntry b) => b.EpId is > 0 ? a.EpId == b.EpId : a.SeasonId == b.SeasonId,
+            (LiveEntry a, LiveEntry b) => a.RoomId == b.RoomId ||
+                (LivePlayerVm.Detail?.RoomId == a.RoomId && LivePlayerVm.Detail.ShortId == b.RoomId),
+            _ => false
+        };
+        // A failed request may have no matching stream. Let a retry fetch it.
+        if (resume && (next is LiveEntry
+            ? !LivePlayerVm.IsLoading && !string.IsNullOrEmpty(LivePlayerVm.StatusMessage)
+            : !PlayerVm.IsLoading && !string.IsNullOrEmpty(PlayerVm.StatusMessage)))
+            resume = false;
+        if (resume) next = current!;
+        if (!background)
         {
-            ActiveSection = "liveplayer";
-            return;
+            if (recordHistory) RecordNavigation(next);
+            ActiveSection = next is LiveEntry ? "liveplayer" : "player";
         }
+        if (resume) return;
 
-        if (ActiveMediaKind == "video")
+        if (next is LiveEntry room)
         {
-            PlayerVm.Stop();
+            if (ActiveMediaKind == "video") PlayerVm.Stop();
+            ActiveMediaKind = "live";
+            _currentMedia = next;
+            await LivePlayerVm.LoadRoomAsync(room.RoomId);
         }
-
-        ActiveSection = "liveplayer";
-        ActiveMediaKind = "live";
-        await LivePlayerVm.LoadRoomAsync(roomId);
+        else
+        {
+            if (ActiveMediaKind == "live") LivePlayerVm.Stop();
+            ActiveMediaKind = "video";
+            if (background)
+            {
+                _history.UpdatePreview(current, next, "正在加载…");
+                UpdateHistoryButtons();
+            }
+            _currentMedia = next;
+            LibraryVm.InvalidateHistory();
+            switch (next)
+            {
+                case VideoEntry video:
+                    if (current is VideoEntry previous && previous.SameVideo(video) &&
+                        PlayerVm.Detail?.Bvid == video.Bvid && PlayerVm.CurrentPage?.Cid != video.Cid &&
+                        PlayerVm.Pages.FirstOrDefault(p => p.Cid == video.Cid) is { } part)
+                        await PlayerVm.RestorePageAsync(part);
+                    else await PlayerVm.LoadVideoAsync(video.Bvid, video.Cid);
+                    break;
+                case SeriesEntry series:
+                    if (current is SeriesEntry && PlayerVm.Detail?.IsBangumi == true && PlayerVm.CurrentPage?.EpId != series.EpId &&
+                        PlayerVm.Pages.FirstOrDefault(p => p.EpId == series.EpId) is { } ep)
+                        await PlayerVm.RestorePageAsync(ep);
+                    else await PlayerVm.LoadBangumiAsync(series.SeasonId, series.EpId);
+                    break;
+            }
+        }
         RaiseNowPlayingProperties();
     }
 
@@ -501,11 +589,7 @@ public partial class MainViewModel : ObservableObject
     public void ReturnToActivePlayer()
     {
         if (ActiveMediaKind == "none") return;
-        if (ActiveSection is not ("player" or "liveplayer"))
-        {
-            _navBackStack.Push(ActiveSection);
-            CanGoBack = _navBackStack.Count > 0;
-        }
+        if (_currentMedia is not null) RecordNavigation(_currentMedia);
         ActiveSection = ActiveMediaKind == "live" ? "liveplayer" : "player";
     }
 
@@ -517,37 +601,18 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public void OpenNowPlayingMiniPlayer()
-    {
-        if (ActiveMediaKind == "none") return;
-        ActiveSection = ActiveMediaKind == "live" ? "liveplayer" : "player";
-        if (!IsMiniPlayer) ToggleMiniPlayer();
-    }
-
-    [RelayCommand]
     public void CloseBackgroundMedia()
     {
         if (ActiveMediaKind == "live") LivePlayerVm.Stop();
         else if (ActiveMediaKind == "video") PlayerVm.Stop();
+        _currentMedia = null;
         ActiveMediaKind = "none";
         ShowToast("已停止后台播放");
     }
 
-    public async Task OpenUserSpaceAsync(long mid, string? fallbackName = null)
-    {
-        if (mid <= 0) return;
-
-        ExitWindowModesForNavigation();
-
-        if (ActiveSection != "space" && ActiveSection is not ("player" or "liveplayer"))
-        {
-            _navBackStack.Push(ActiveSection);
-            CanGoBack = _navBackStack.Count > 0;
-        }
-
-        ActiveSection = "space";
-        await UserSpaceVm.LoadSpaceAsync(mid, fallbackName);
-    }
+    public Task OpenUserSpaceAsync(long mid, string? fallbackName = null) =>
+        mid > 0 ? OpenBrowseAsync(new BrowseEntry("space", "pubdate", Mid: mid), fallbackName: fallbackName)
+                : Task.CompletedTask;
 
     [RelayCommand]
     public async Task HandleAccountCardClickAsync()
@@ -683,9 +748,47 @@ public partial class MainViewModel : ObservableObject
         ExternalAuthService.OpenInExternalBrowser($"https://live.bilibili.com/{card.RoomId}");
     }
 
+    public bool ClosePlayerDrawer()
+    {
+        if (IsNowPlayingLive)
+        {
+            if (!LivePlayerVm.IsSharePanelOpen) return false;
+            LivePlayerVm.CloseSharePanel();
+        }
+        else
+        {
+            if (!PlayerVm.IsSharePanelOpen && !PlayerVm.IsFavoritePickerOpen) return false;
+            PlayerVm.CloseSharePanel();
+            PlayerVm.CloseFavoritePicker();
+        }
+        return true;
+    }
+
+    public void ExecutePlayerAction(string action)
+    {
+        System.Windows.Input.ICommand? command = (IsNowPlayingLive, action) switch
+        {
+            (false, "like") => PlayerVm.ToggleLikeCommand,
+            (false, "triple") => PlayerVm.TripleCommand,
+            (false, "coin") => PlayerVm.CoinCommand,
+            (false, "favorite") => PlayerVm.OpenFavoritePickerCommand,
+            (false, "share") => PlayerVm.ToggleSharePanelCommand,
+            (false, "follow") => PlayerVm.ToggleFollowOwnerCommand,
+            (true, "follow") => LivePlayerVm.ToggleFollowAnchorCommand,
+            (true, "share") => LivePlayerVm.ToggleSharePanelCommand,
+            _ => null
+        };
+        if (command?.CanExecute(null) != true) return;
+        if (action is "share" or "favorite")
+        {
+            ExitWindowModesForNavigation();
+            if (ShowNowPlayingBar) ReturnToActivePlayer();
+        }
+        command.Execute(null);
+    }
+
     public void ToggleFullscreen()
     {
-        if (ShowNowPlayingBar) ReturnToActivePlayer();
         if (IsMiniPlayer) ExitMiniPlayer();
         IsFullscreen = !IsFullscreen;
         FullscreenChanged?.Invoke(IsFullscreen);
@@ -701,11 +804,9 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     public void ToggleMiniPlayer()
     {
-        if (ShowNowPlayingBar) ReturnToActivePlayer();
-        if (ActiveSection is not ("player" or "liveplayer")) return;
+        if (!IsPlayerPage && ActiveMediaKind == "none") return;
         if (IsFullscreen) ExitFullscreen();
         IsMiniPlayer = !IsMiniPlayer;
-        OnPropertyChanged(nameof(ActiveMiniTitle));
         MiniPlayerChanged?.Invoke(IsMiniPlayer);
     }
 
@@ -721,6 +822,12 @@ public partial class MainViewModel : ObservableObject
         if (string.IsNullOrWhiteSpace(message)) return;
         Application.Current?.Dispatcher.Invoke(() =>
         {
+            // The native WebView2 window covers WPF toasts in fullscreen and mini mode.
+            if (IsChromeHidden && PlayerToastRequested != null)
+            {
+                PlayerToastRequested(message);
+                return;
+            }
             ToastMessage = message;
             IsToastVisible = true;
             _toastCts?.Cancel();

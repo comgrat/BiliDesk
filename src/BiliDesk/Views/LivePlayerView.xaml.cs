@@ -16,6 +16,7 @@ public partial class LivePlayerView : UserControl
         Loaded += OnLoaded;
     }
 
+    internal Controls.PlayerHostControl Host => LivePlayerHost;
     public void SetMiniMode(bool enabled) => LivePlayerHost.SetMiniMode(enabled);
     public void SetFullscreenMode(bool enabled) => LivePlayerHost.SetFullscreenMode(enabled);
     public void RefreshHostBounds() => LivePlayerHost.RefreshHostBounds();
@@ -84,7 +85,11 @@ public partial class LivePlayerView : UserControl
         }
     }
 
-    private void OnLiveLoadRequested(object payload) => LivePlayerHost.SendMessage(payload);
+    private void OnLiveLoadRequested(object payload)
+    {
+        LivePlayerHost.SendMessage(payload);
+        LivePlayerHost.SendMessage(new { type = "playlistNav", visible = false });
+    }
     private void OnPlayerSettingsPushed(object payload) => LivePlayerHost.SendMessageIfReady(payload);
     private void OnLiveDanmakuPushed(string text, string color, bool isSelf) => LivePlayerHost.PushLiveDanmaku(text, color, isSelf);
     private void OnTogglePlayRequested() => LivePlayerHost.TogglePlayPause();
@@ -143,6 +148,7 @@ public partial class LivePlayerView : UserControl
     {
         if (Window.GetWindow(this)?.DataContext is MainViewModel mainVm)
         {
+            if (mainVm.ClosePlayerDrawer()) return;
             if (mainVm.IsFullscreen) mainVm.ExitFullscreen();
             else if (mainVm.IsMiniPlayer) mainVm.ExitMiniPlayer();
         }

@@ -10,6 +10,7 @@ public partial class SearchViewModel : ObservableObject
 {
     private readonly BiliApiService _api;
     private int _currentPage = 1;
+    private int _request;
 
     [ObservableProperty] private string _keyword = string.Empty;
     [ObservableProperty] private string _sortOrder = "totalrank"; // totalrank | click | pubdate | dm
@@ -58,13 +59,15 @@ public partial class SearchViewModel : ObservableObject
 
     private async Task FetchAsync(bool reset)
     {
-        if (IsLoading) return;
+        if (IsLoading && !reset) return;
+        int request = ++_request;
         IsLoading = true;
         StatusMessage = string.Empty;
 
         try
         {
             var items = await _api.SearchVideosAsync(Keyword, SortOrder, _currentPage, 24);
+            if (request != _request) return;
             if (reset) Results.Clear();
 
             var seen = new HashSet<string>(Results.Select(v => v.Bvid), StringComparer.OrdinalIgnoreCase);
@@ -81,11 +84,11 @@ public partial class SearchViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusMessage = $"搜索失败：{ex.Message}";
+            if (request == _request) StatusMessage = $"搜索失败：{ex.Message}";
         }
         finally
         {
-            IsLoading = false;
+            if (request == _request) IsLoading = false;
         }
     }
 }

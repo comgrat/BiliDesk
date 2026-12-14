@@ -129,6 +129,12 @@ async function start() {
     }
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.code !== 'F12') return
+    event.preventDefault()
+    if (input.type === 'keyDown' && !input.isAutoRepeat && !input.isComposing &&
+        !input.alt && !input.control && !input.meta && !input.shift) send('desk-fullscreen-key')
+  })
   win.webContents.on('will-navigate', event => event.preventDefault())
   win.webContents.on('will-redirect', event => event.preventDefault())
   win.on('leave-full-screen', () => { fullscreen = false; send('desk-mode', mode()) })

@@ -33,7 +33,6 @@ const paths = {
   share: 'M18,16.08C17.24,16.08 16.56,16.38 16.04,16.85L8.91,12.7C8.96,12.47 9,12.24 9,12C9,11.76 8.96,11.53 8.91,11.3L15.96,7.19C16.5,7.69 17.21,8 18,8A3,3 0 0,0 21,5A3,3 0 0,0 18,2A3,3 0 0,0 15,5C15,5.24 15.04,5.47 15.09,5.7L8.04,9.81C7.5,9.31 6.79,9 6,9A3,3 0 0,0 3,12A3,3 0 0,0 6,15C6.79,15 7.5,14.69 8.04,14.19L15.16,18.34C15.11,18.55 15.08,18.77 15.08,19C15.08,20.61 16.39,21.91 18,21.91C19.61,21.91 20.92,20.61 20.92,19A2.92,2.92 0 0,0 18,16.08Z',
   triple: 'M11,21H10L11,14H7.5C6.92,14 6.67,13.68 6.86,13.2L13,3H14L13,10H16.5C17.08,10 17.33,10.32 17.14,10.8L11,21Z',
   check: 'M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z',
-  mini: 'M19,11H11V17H19V11M23,19V5C23,3.88 22.1,3 21,3H3A2,2 0 0,0 1,5V19A2,2 0 0,0 3,21H21A2,2 0 0,0 23,19M21,19H3V5H21V19Z',
   reload: 'M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z',
   later: 'M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4M11,7V13L16.2,16.1L17,14.9L12.5,12.2V7H11Z',
   description: 'M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z',
@@ -121,7 +120,9 @@ function portrait(ctx, url) {
 
 const keyboard = new Set([
   'Space', 'KeyK', 'KeyM', 'KeyD', 'KeyT', 'KeyF', 'KeyP', 'Escape',
-  'ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp'
+  'ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'F12',
+  'KeyQ', 'KeyW', 'KeyE', 'KeyA', 'KeyL', 'KeyS', 'KeyG', 'KeyR',
+  'BracketLeft', 'BracketRight', 'Slash', 'Comma', 'Period', 'KeyN'
 ]);
 
 export function createPlayer(root, ctx) {
@@ -157,11 +158,15 @@ export function createPlayer(root, ctx) {
         session.ready();
         updateMode(mode);
         return;
+      case 'goBack': return ctx.back();
+      case 'goForward': return ctx.forward();
+      case 'focusSearch': return ctx.focusSearch();
       case 'toggleMiniPlayer':
         return toggleMini();
       case 'toggleFullscreen':
         return switchMode(mode.fullscreen ? 'exitFullscreen' : 'fullscreen');
       case 'exitFullscreen':
+        if (session.closeOpenDrawer()) return;
         if (mode.fullscreen) return switchMode('exitFullscreen');
         if (mode.mini) return switchMode('restore');
         return;
@@ -182,10 +187,19 @@ export function createPlayer(root, ctx) {
       session?.send({ type: 'setMiniMode', enabled: compact() });
       session?.updateAdaptiveLayout();
     },
+    current() { return session?.current(); },
+    matches(item) { return session?.matches(item); },
     play(item) {
       if (session?.matches(item)) return;
+      if (session && !session.live && session.detail) {
+        const part = session.series && item.epId > 0
+          ? session.pages.find(p => String(p.epId) === String(item.epId))
+          : !session.series && session.bvid === item.bvid && item.cid > 0 &&
+            session.pages.find(p => String(p.cid) === String(item.cid));
+        if (part) return session.select(part, 0, true);
+      }
       session?.dispose();
-      session = new WatchSession(root, ctx, item, toggleMini);
+      session = new WatchSession(root, ctx, item);
       return session.load();
     },
     stop() {
@@ -193,29 +207,41 @@ export function createPlayer(root, ctx) {
       session = null;
       if (mode.fullscreen || mode.mini) switchMode(mode.mini ? 'restore' : 'exitFullscreen');
     },
-    toggleMini,
     applyLayoutSettings(preferredSideTab = null) { session?.arrangeModules(false, preferredSideTab); },
     syncPlaybackSettings() { session?.syncPlaybackSettings(); },
     refreshUser() { return session?.refreshUser(); },
-    togglePlay() { session?.send({ type: 'togglePlay' }); },
+    // Focus moves into the iframe synchronously. Queuing blur/keyup via
+    // postMessage could cancel the next physical keydown in the frame.
+    cancelKeys() {
+      const frame = session?.frame.contentWindow;
+      if (frame) frame.dispatchEvent(new frame.Event('cancelShortcuts'));
+    },
+    releaseKey(event) {
+      const frame = session?.frame.contentWindow;
+      if (frame) frame.dispatchEvent(new frame.KeyboardEvent('keyup', { code: event.code }));
+    },
     key(event) {
       if (!session || event.isComposing || event.ctrlKey || event.metaKey || event.altKey ||
-          !keyboard.has(event.code) || event.target?.matches?.('input,select,textarea,[contenteditable=true]')) return false;
-      // A clicked episode button keeps focus. Space must still control playback.
+          !keyboard.has(event.code)) return false;
+      if (event.shiftKey && !['KeyP', 'KeyN', 'Slash', 'Comma', 'Period'].includes(event.code)) return false;
+      if (!event.shiftKey && ['KeyN', 'Comma', 'Period'].includes(event.code)) return false;
       event.preventDefault();
+      if (event.code === 'Escape' && session.closeOpenDrawer()) return true;
+      // Keep the clicked part focused. The shared player also owns both hold timers.
       const frame = session.frame.contentWindow;
-      frame.dispatchEvent(new frame.KeyboardEvent('keydown', { code: event.code, key: event.key }));
+      frame.dispatchEvent(new frame.KeyboardEvent('keydown', {
+        code: event.code, key: event.key, shiftKey: event.shiftKey, repeat: event.repeat
+      }));
       return true;
     }
   };
 }
 
 class WatchSession {
-  constructor(root, ctx, item, toggleMini) {
+  constructor(root, ctx, item) {
     this.root = root;
     this.ctx = ctx;
     this.item = item;
-    this.toggleMini = toggleMini;
     this.live = item.roomId > 0;
     this.series = item.epId > 0 || item.seasonId > 0;
     this.aspectRatio = 16 / 9;
@@ -234,18 +260,6 @@ class WatchSession {
     this.frame.title = 'BiliDesk 播放器';
     this.frame.allow = 'autoplay; fullscreen';
     this.frame.src = '/player/player.html';
-    this.frame.onload = () => {
-      // Keep app shortcuts working while the embedded player has focus.
-      this.frame.contentWindow.addEventListener('keydown', e => {
-        if ((e.ctrlKey && e.code === 'KeyK') || (e.altKey && e.code === 'ArrowLeft')) {
-          e.stopImmediatePropagation();
-          e.preventDefault();
-          document.dispatchEvent(new KeyboardEvent('keydown', {
-            bubbles: true, key: e.key, code: e.code, ctrlKey: e.ctrlKey, altKey: e.altKey
-          }));
-        }
-      }, true);
-    };
 
     this.status = el('div', 'watch-status', '正在加载…');
     this.status.setAttribute('role', 'status');
@@ -291,10 +305,9 @@ class WatchSession {
     this.quality = this.live ? 10000 : ctx.settings().preferredQuality || 80;
     this.position = 0;
     this.streamId = 0;
-    this.playing = false;
     this.relations = {};
     this.recentSelfChat = [];
-    this.notify();
+    this.notify({ newVideo: true });
     this.updateAdaptiveLayout();
   }
 
@@ -577,20 +590,31 @@ class WatchSession {
     }, 12000);
   }
 
-  matches(item) {
-    if (this.live) return String(this.item.roomId) === String(item.roomId);
-    if (this.series) return item.epId > 0
-      ? String(this.page?.epId) === String(item.epId)
-      : item.seasonId > 0 && String(this.detail?.seasonId) === String(item.seasonId);
-    return item.bvid && item.bvid === this.item.bvid && (!(item.cid > 0) || String(item.cid) === String(this.page?.cid));
+  current() {
+    if (this.live) return { roomId: this.detail?.roomId || this.item.roomId };
+    if (this.series) return {
+      seasonId: this.detail?.seasonId || this.item.seasonId, epId: this.page?.epId || this.item.epId
+    };
+    return { bvid: this.bvid || this.item.bvid, cid: this.page?.cid || this.item.cid };
   }
 
-  notify() {
+  matches(item) {
+    const current = this.current();
+    if (this.live) return item.roomId > 0 && [this.item.roomId, current.roomId, this.detail?.shortId]
+      .some(id => String(id) === String(item.roomId));
+    if (this.series) return item.epId > 0
+      ? String(current.epId) === String(item.epId)
+      : item.seasonId > 0 && String(current.seasonId) === String(item.seasonId);
+    return item.bvid && [current.bvid, this.item.bvid].includes(item.bvid) &&
+      (!(item.cid > 0) || String(item.cid) === String(current.cid));
+  }
+
+  notify(change = {}) {
     if (this.disposed) return;
     const d = this.detail || this.item;
-    const subtitle = this.live ? chips(d.anchorName, '房间 ' + d.roomId)
-      : this.series ? chips(this.page?.displayTitle, d.seasonTypeName) : chips(d.ownerName || d.authorName, d.bvid);
-    this.ctx.nowPlaying({ title: d.title || '正在加载…', subtitle, coverUrl: d.coverUrl || '', playing: this.playing });
+    const part = this.pages?.length > 1 && this.page?.displayTitle;
+    const title = part ? chips(d.title, part) : d.title;
+    this.ctx.nowPlaying({ title: title || '正在加载…', media: this.current(), ...change });
   }
 
   send(msg) {
@@ -651,6 +675,7 @@ class WatchSession {
       if (!detail || (this.series && !detail.episodes?.length)) throw Error('未找到可播放的内容');
       this.detail = detail;
       if (this.live) {
+        this.ctx.updateMedia(this.current());
         this.relations.isFollowingOwner = detail.isFollowing;
         this.notify();
         this.renderInfo();
@@ -695,17 +720,19 @@ class WatchSession {
     }
   }
 
-  select(page, startTime = 0) {
+  select(page, startTime = 0, restoring = false) {
     if (!page || page === this.page) return;
     const d = this.detail;
     this.send({ type: 'stop' });
+    const changedEpisode = this.series && !!this.page && !restoring;
     this.page = page;
     this.position = startTime;
     this.refreshedAt = 0;
     this.aid = this.series ? page.aid : d.aid;
     this.bvid = this.series ? page.bvid : d.bvid;
+    this.ctx.updateMedia(this.current(), changedEpisode);
     this.applyInitialDimension(page);
-    this.notify();
+    this.notify({ changedEpisode });
     this.renderInfo();
     this.partButtons.forEach((b, index) => b.classList.toggle('selected', this.pages[index] === page));
     this.syncCollectionSelection();
@@ -782,31 +809,33 @@ class WatchSession {
     });
   }
 
+  neighbor(direction) {
+    const part = this.findCurrentPageIndex();
+    const page = part >= 0 && this.pages[part + direction];
+    if (page) return { title: page.displayTitle || page.partTitle, play: () => this.select(page) };
+    const index = this.findCurrentCollectionEpisodeIndex();
+    const ep = index >= 0 && this.collectionEpisodes[index + direction];
+    if (ep && (ep.bvid || ep.aid)) return {
+      title: ep.title,
+      play: () => this.ctx.playFromPlayer({ bvid: ep.bvid || 'av' + ep.aid, cid: Number(ep.cid) ? ep.cid : undefined })
+    };
+    return null;
+  }
+
+  pushPlaylistNav() {
+    const prev = this.neighbor(-1);
+    const next = this.neighbor(1);
+    this.send({ type: 'playlistNav', visible: !this.live && this.hasPlaylist(),
+      hasPrev: !!prev, hasNext: !!next, prevTitle: prev?.title, nextTitle: next?.title });
+  }
+
   playNext() {
-    // Priority 1: Next P / Bangumi episode
-    if (this.pages.length > 1) {
-      const nextIdx = this.findCurrentPageIndex() + 1;
-      if (nextIdx > 0 && nextIdx < this.pages.length) {
-        this.select(this.pages[nextIdx]);
-        return;
-      }
-    }
-    // Priority 2: Next episode inside current UGC collection (合集内连播优先)
-    if (this.collectionEpisodes.length > 1 && this.detail) {
-      const curIdx = this.findCurrentCollectionEpisodeIndex();
-      const nextEp = curIdx >= 0 ? this.collectionEpisodes[curIdx + 1] : null;
-      if (nextEp) {
-        this.ctx.play({
-          bvid: nextEp.bvid || (nextEp.aid ? 'av' + nextEp.aid : undefined),
-          cid: Number(nextEp.cid) ? nextEp.cid : undefined
-        });
-        return;
-      }
-    }
+    const next = this.neighbor(1);
+    if (next) return next.play();
     // Priority 3: First related video only after multi-P & collection finish
     const nextRelated = (this.relatedVideos || []).find(v => v?.bvid && v.bvid !== this.bvid);
     if (nextRelated) {
-      this.ctx.play(nextRelated);
+      this.ctx.playFromPlayer(nextRelated);
     }
   }
 
@@ -822,7 +851,8 @@ class WatchSession {
       danmakuSpeed: typeof s.danmakuSpeed === 'number' && Number.isFinite(s.danmakuSpeed) ? s.danmakuSpeed : 1,
       danmakuArea: typeof s.danmakuAreaRatio === 'number' && Number.isFinite(s.danmakuAreaRatio) ? s.danmakuAreaRatio : 0.65,
       danmakuStroke: s.danmakuStroke || 'heavy',
-      autoPlayNext: s.autoPlayNext !== false
+      autoPlayNext: s.autoPlayNext !== false,
+      autoPlayCountdownSeconds: s.autoPlayCountdownSeconds ?? 5
     };
   }
 
@@ -985,6 +1015,7 @@ class WatchSession {
           settings: this.buildPlayerSettingsPayload(settings)
         }
       });
+      this.pushPlaylistNav();
       if (!this.live) this.pushRelatedToPlayer();
     } catch (error) {
       if (request === this.streamId) this.fail(error, () => this.loadStream(startTime));
@@ -1009,10 +1040,6 @@ class WatchSession {
 
   message(msg) {
     switch (msg.type) {
-      case 'playState':
-        this.playing = msg.isPlaying;
-        this.notify();
-        break;
       case 'timeTick':
         this.position = msg.currentTime;
         break;
@@ -1068,11 +1095,24 @@ class WatchSession {
       case 'ended':
         // Player end-screen overlay coordinates auto-play countdown and emits playNext / playVideo.
         break;
+      case 'playPrevEpisode':
+      case 'playNextEpisode':
+        if (!this.live) this.neighbor(msg.type === 'playPrevEpisode' ? -1 : 1)?.play();
+        break;
+      case 'videoAction':
+        if (!['like', 'coin', 'triple', 'favorite', 'share', 'follow'].includes(msg.action)) break;
+        if (['share', 'favorite'].includes(msg.action)) {
+          if (this.root.classList.contains('floating')) this.ctx.play(this.current());
+          if (document.body.matches('.fullscreen')) desk.window('exitFullscreen');
+          if (document.body.matches('.mini')) desk.window('restore');
+        }
+        this.actions?.[msg.action]?.click();
+        break;
       case 'playNext':
         this.playNext();
         break;
       case 'playVideo':
-        if (msg.bvid) this.ctx.play({ bvid: msg.bvid, cid: Number(msg.cid) ? msg.cid : undefined });
+        if (msg.bvid) this.ctx.playFromPlayer({ bvid: msg.bvid, cid: Number(msg.cid) ? msg.cid : undefined });
         break;
     }
   }
@@ -1316,6 +1356,12 @@ class WatchSession {
     this.renderStats();
   }
 
+  closeOpenDrawer() {
+    if (this.picker?.hidden !== false && this.shareDrawer?.hidden !== false) return false;
+    this.closeDrawers();
+    return true;
+  }
+
   closeDrawers(except = null) {
     for (const key of ['picker', 'shareDrawer']) {
       if (this[key] && this[key] !== except) this[key].hidden = true;
@@ -1467,10 +1513,9 @@ class WatchSession {
       titleRow,
       el('div', 'watch-channel-left', ownerBtn, follow));
 
-    const mini = action('mini', '小窗', this.toggleMini, '置顶迷你小窗 (P)');
     const sidebar = action('sidebar', this.live ? '聊天室' : '侧栏',
       () => this.toggleSidebar(), this.live ? '折叠 / 展开聊天室 (T)' : '折叠 / 展开右侧栏 (T)');
-    const tools = el('div', 'watch-channel-tools', mini, sidebar);
+    const tools = el('div', 'watch-channel-tools', sidebar);
 
     const copyText = async (text, toastMsg) => {
       await navigator.clipboard.writeText(text);

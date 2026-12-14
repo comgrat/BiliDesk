@@ -13,7 +13,7 @@ using BiliDesk.Views;
 internal static class Program
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
         // Keep WPF image and feed caches isolated, including for local runs.
         AppContext.SetData("BiliDesk.DataRoot", Path.Combine(AppContext.BaseDirectory, "test-data"));
@@ -32,6 +32,10 @@ internal static class Program
         var store = new CredentialStore();
         var vm = new MainViewModel(api, store, media, new ExternalAuthService(api, store, media),
             new ThemeService(), new AppSettings());
+        // The optional integration probe uses an isolated profile and local
+        // assets only. Default CI still requires neither WebView2 nor an HWND.
+        if (args.Contains("--webview")) return WebViewChecks.Run(app, vm, media);
+
         var window = new MainWindow(vm) { Left = 0, Top = 0 };
         var surface = (Grid)window.FindName("PlaybackSurface");
         var video = (PlayerView)window.FindName("PlayerViewControl");
@@ -61,6 +65,17 @@ internal static class Program
             Check(active.Visibility == Visibility.Visible && inactive.Visibility == Visibility.Collapsed,
                 $"Only the {kind} surface is visible");
             Check(double.IsNaN(surface.Width) && header.Visibility == Visibility.Collapsed, "Foreground expands");
+            var buttons = Descendants(window).OfType<Button>().ToList();
+            var backButton = buttons.Single(b => b.Command == vm.GoBackCommand);
+            var forwardButton = buttons.Single(b => b.Command == vm.GoForwardCommand);
+            var collapse = buttons.Single(b => b.Command == vm.MinimizePlayerCommand);
+            double LeftEdge(Button button) => button.TranslatePoint(new Point(), (UIElement)window.Content).X;
+            var arrows = (LeftEdge(backButton), LeftEdge(forwardButton));
+            Check(arrows.Item1 < arrows.Item2 && arrows.Item2 < LeftEdge(collapse),
+                "History buttons precede the conditional collapse action");
+            Check(buttons.Count(b => b.Command == vm.ToggleMiniPlayerCommand) == 1 &&
+                buttons.Count(b => b.Command == vm.ReturnToActivePlayerCommand) == 1,
+                "One desktop restore and one in-app preview restore, with no duplicate buttons");
             if (kind == "video") CheckShortcuts(video, vm);
 
             foreach (var list in new[] { "home", "search", "settings" })
@@ -68,6 +83,9 @@ internal static class Program
                 vm.ActiveSection = list;
                 Layout();
                 Check(vm.ShowNowPlayingBar && vm.HidePlayerChrome, $"Preview in {list}");
+                Check(collapse.Visibility == Visibility.Collapsed &&
+                    (LeftEdge(backButton), LeftEdge(forwardButton)) == arrows, "Navigation arrows stay in place");
+                Check(header.TranslatePoint(new Point(), surface).Y == 180, "One preview strip below the video");
                 Check(active.Visibility == Visibility.Visible && inactive.Visibility == Visibility.Collapsed,
                     $"Keep {kind} visible in {list}");
                 Check(surface.Width == 320 && surface.Height == 212 &&
@@ -99,6 +117,7 @@ internal static class Program
 
         CheckSurface("video", "player", video, live, "PlayerHost");
         CheckSurface("live", "liveplayer", live, video, "LivePlayerHost");
+        CheckHistory(vm, video, Layout);
         CheckPlayerInteractions(video, live, vm, Layout);
         var back = Descendants(window).OfType<Button>()
             .Where(b => Descendants(b).OfType<TextBlock>().Any(t => t.Text == "返回主窗")).Single();
@@ -161,8 +180,117 @@ internal static class Program
             Check(Press(button, key) && toggles == before + 1, $"{key} toggles playback once on an episode");
             Check(!Press(input, key) && toggles == before + 1, $"{key} remains editable in a text box");
         }
+        foreach (var key in new[] { Key.Q, Key.W, Key.E, Key.S, Key.G, Key.M, Key.L, Key.R, Key.A, Key.D,
+                 Key.Right, Key.OemOpenBrackets, Key.OemCloseBrackets, Key.OemQuestion })
+        {
+            Check(Press(button, key), $"{key} is forwarded from an episode button");
+            Check(!Press(input, key), $"{key} does not override text entry");
+        }
+        Check(!Press(input, Key.F12) && !vm.IsFullscreen, "F12 leaves text input alone");
+        Check(Press(button, Key.F12) && vm.IsFullscreen, "F12 enters fullscreen from native focus");
+        Check(Press(button, Key.F12) && !vm.IsFullscreen, "F12 restores the previous window");
         panel.Children.Remove(button);
-        Console.WriteLine("PASS WPF routed Space/K shortcuts and text input");
+        Console.WriteLine("PASS WPF routed playback, action keys, F12 and text input");
+    }
+
+    private static void CheckHistory(MainViewModel vm, PlayerView video, Action layout)
+    {
+        var history = new NavigationHistory();
+        var search = new BrowseEntry("search", "click", "Linux");
+        var p1 = new VideoEntry("BV1col000001", 11);
+        var p2 = p1 with { Cid = 12 };
+        var next = new VideoEntry("BV1col000002", 21);
+        var episode = new SeriesEntry(17, 1221);
+        var live = new LiveEntry(95);
+        history.Visit(search, p1);
+        history.Visit(p1, p2);
+        history.Visit(p2, next);
+        history.Visit(next, next);
+        history.Visit(next, episode);
+        history.Visit(episode, live);
+        Check(history.Collapse(live, "直播间") == search && !history.CanGoBack && history.ForwardTitle == "直播间",
+            "Collapse skips the playback run, keeping only the prior browsing history behind it");
+        Check(history.Forward(search) == live && !history.CanGoForward, "Forward resumes the current stream directly");
+        Check(history.Back(live) == episode && history.Back(episode) == next && history.Back(next) == p2,
+            "Back preserves distinct live, series and collection media IDs without duplicates");
+        Check(history.Back(p2) == search && !history.CanGoBack, "P2 goes directly back to search");
+        Check(history.Forward(search) == p2 && history.Forward(p2) == next, "Forward restores exact parts");
+        history.Visit(next, new BrowseEntry("space", "stow", Mid: 42));
+        Check(!history.CanGoForward, "A new visit clears the forward history");
+
+        history = new NavigationHistory();
+        var home = new BrowseEntry("home");
+        history.Visit(home, search);
+        history.Visit(search, p2);
+        history.Visit(p2, next);
+        history.Visit(next, episode);
+        Check(history.Back(episode) == next, "Leave an episode ahead of the current video");
+        for (var i = 0; i < 3; i++)
+        {
+            Check(history.Collapse(next, "第二集") == search && history.Back(search) == home,
+                "Collapsing never duplicates a visit to the same list");
+            Check(history.Forward(home) == search && history.ForwardTitle == "第二集",
+                "Forward from the prior browse page returns to the list");
+            history.Visit(search, next);
+        }
+        Check(history.Forward(next) == episode && history.Back(episode) == next && history.Back(next) == p2,
+            "Expanding preserves both the previous videos and the original forward branch");
+        history.Collapse(p2, "第二集");
+        history.UpdatePreview(p2, p1, "第一集");
+        history.UpdatePreview(p1, next, "另一条视频");
+        Check(history.Forward(search) == next && !history.CanGoForward && history.Back(next) == p1 && history.Back(p1) == search,
+            "A preview can advance in place and only keeps one entry for the current part");
+
+        vm.ActiveSection = "search";
+        vm.SearchVm.Keyword = "Linux";
+        vm.SearchVm.SortOrder = "click";
+        vm.ActiveMediaKind = "video";
+        vm.PlayerVm.Detail = new VideoDetail { Bvid = p1.Bvid, Cid = 11 };
+        vm.PlayerVm.CurrentPage = new VideoPageItem { Cid = 11 };
+        vm.ReturnToActivePlayer();
+        vm.PlayerVm.CurrentPage = new VideoPageItem { Cid = 12 };
+        int loads = 0, stops = 0;
+        vm.PlayerVm.PlayerLoadRequested += _ => loads++;
+        vm.PlayerVm.StopRequested += () => stops++;
+        vm.GoBackCommand.Execute(null);
+        layout();
+        Check(vm.ShowNowPlayingBar && vm.SearchInput == "Linux" && vm.CanGoForward, "Search and forward button restored");
+        vm.GoForwardCommand.Execute(null);
+        layout();
+        Check(vm.IsPlayerPage && vm.PlayerVm.CurrentPage.Cid == 12 && !vm.CanGoForward, "Forward keeps exact playing part");
+        vm.PreviewOnLeft = true;
+        vm.MinimizePlayerCommand.Execute(null);
+        layout();
+        var host = (PlayerHostControl)video.FindName("PlayerHost");
+        Check(vm.ActiveSection == "search" && !vm.PreviewOnLeft && host.RenderSize == new Size(320, 180),
+            "Minimize restores last search with a bottom-right 320x180 preview");
+        vm.ToggleMiniPlayer();
+        layout();
+        Check(vm.IsMiniPlayer && vm.ShowVideoSurface && vm.ActiveSection == "search" && !vm.ShowNowPlayingBar,
+            "Desktop mini mode opens without leaving the browsing route");
+        vm.ToggleMiniPlayer();
+        layout();
+        Check(vm.ShowNowPlayingBar && vm.ActiveSection == "search" && host.RenderSize == new Size(320, 180),
+            "Returning from desktop mini restores the same preview");
+        Check(!vm.CanGoBack && vm.CanGoForward, "Collapse leaves no duplicate player behind the original search");
+        vm.GoForwardCommand.Execute(null);
+        layout();
+        Check(vm.IsPlayerPage && vm.BackHint.Contains("Linux") && stops == 0 && loads == 0,
+            "Forward after collapse preserves the loaded host and names the previous search");
+        vm.MinimizePlayerCommand.Execute(null);
+        layout();
+        vm.ReturnToActivePlayerCommand.Execute(null);
+        vm.GoBackCommand.Execute(null);
+        layout();
+        Check(vm.ShowNowPlayingBar && !vm.CanGoBack && vm.CanGoForward && stops == 0 && loads == 0,
+            "Repeated collapse and expand creates no extra history entries");
+        vm.GoForwardCommand.Execute(null);
+        layout();
+        vm.ExecutePlayerAction("share");
+        Check(vm.PlayerVm.IsSharePanelOpen && vm.ClosePlayerDrawer(), "Native keyboard actions use the same sharing drawer");
+        vm.ActiveSection = "home";
+        vm.CloseBackgroundMedia();
+        Console.WriteLine("PASS WPF history, part deduplication, exact resume and minimize to corner");
     }
 
     private static void CheckPlayerInteractions(PlayerView video, LivePlayerView live, MainViewModel vm, Action layout)
@@ -342,6 +470,20 @@ internal static class Program
         Check(Math.Abs(defaults.DefaultVolume - 0.85) < 0.001 && !defaults.DefaultMuted
               && Math.Abs(defaults.DanmakuSpeed - 1.0) < 0.001 && defaults.AutoPlayNext,
             "AppSettings defaults are valid");
+        Check(defaults.AutoPlayCountdownSeconds == 5, "Countdown defaults to five seconds");
+        foreach (int value in new[] { -1, 20 })
+        {
+            defaults.AutoPlayCountdownSeconds = value;
+            store.SaveSettings(defaults);
+            Check(store.LoadSettings().AutoPlayCountdownSeconds == Math.Clamp(value, 3, 15), "Countdown bounds");
+        }
+        object? update = null;
+        vm.PlayerVm.PlayerSettingsPushed += payload => update = payload;
+        vm.SettingsVm.AutoPlayCountdownSeconds = 9;
+        Check(store.LoadSettings().AutoPlayCountdownSeconds == 9 &&
+            System.Text.Json.JsonSerializer.SerializeToElement(update).GetProperty("settings")
+                .GetProperty("autoPlayCountdownSeconds").GetInt32() == 9, "Countdown persisted and pushed live");
+        vm.SettingsVm.AutoPlayCountdownSeconds = 5;
 
         // Player settingsChanged updates settings, persists atomically, and syncs SettingsVm & LivePlayerVm
         int livePushCount = 0;
@@ -403,6 +545,16 @@ internal static class Program
               && collectionJson.Contains("合集后续"),
             $"Collection-first priority picks next collection episode first and shows remaining collection cards before related: {collectionJson}");
 
+        var nav = System.Text.Json.JsonSerializer.SerializeToElement(vm.PlayerVm.BuildPlaylistNavigation());
+        Check(nav.GetProperty("visible").GetBoolean() && !nav.GetProperty("hasPrev").GetBoolean() &&
+            nav.GetProperty("nextTitle").GetString() == "合集第2集", "Collection navigation at first episode");
+        var navigate = vm.PlayerVm.CollectionVideoRequested;
+        var targets = new List<(string, long?)>();
+        vm.PlayerVm.CollectionVideoRequested = (id, cid) => { targets.Add((id, cid)); return Task.CompletedTask; };
+        vm.PlayerVm.PlayPrevEpisodeAsync().GetAwaiter().GetResult();
+        vm.PlayerVm.PlayNextEpisodeAsync().GetAwaiter().GetResult();
+        Check(targets.Count == 1 && targets[0] == ("BV1col000002", 102L), "Only next collection episode can be selected");
+
         // On last collection episode, fall through to related video with clear label
         vm.PlayerVm.Detail = new VideoDetail { Aid = 12, Bvid = "BV1col000003", Cid = 103, Title = "合集第3集" };
         vm.PlayerVm.CurrentPage = new VideoPageItem { Cid = 103, Page = 1, PartTitle = "P1" };
@@ -411,6 +563,14 @@ internal static class Program
         Check(lastEpJson.Contains("\"kind\":\"related\"") && lastEpJson.Contains("BV1next00002") && lastEpJson.Contains("合集已播完"),
             $"Last collection episode falls through to related video: {lastEpJson}");
 
+        string? manualRelated = null;
+        vm.PlayerVm.OpenVideoRequested += (id, _) => manualRelated = id;
+        vm.PlayerVm.PlayNextEpisodeAsync().GetAwaiter().GetResult();
+        vm.PlayerVm.PlayPrevEpisodeAsync().GetAwaiter().GetResult();
+        Check(targets.Count == 2 && targets[1] == ("BV1col000002", 102L) && manualRelated == null,
+            "Manual episode actions cannot cross into related recommendations");
+        vm.PlayerVm.CollectionVideoRequested = navigate;
+
         // Single video (no collection) falls through cleanly to related video on PlayNext
         vm.PlayerVm.CollectionEpisodes.Clear();
         vm.PlayerVm.Detail = new VideoDetail { Aid = 10, Bvid = "BV1cur000001", Cid = 101, Title = "Current Video" };
@@ -418,6 +578,11 @@ internal static class Program
         var relatedJson = System.Text.Json.JsonSerializer.Serialize(lastRelatedPayload, relaxedJson);
         Check(relatedJson.Contains("BV1next00002") && !relatedJson.Contains("BV1cur000001") && relatedJson.Contains("\"kind\":\"related\""),
             $"Related overlay filters current video and picks next related item: {relatedJson}");
+
+        nav = System.Text.Json.JsonSerializer.SerializeToElement(vm.PlayerVm.BuildPlaylistNavigation());
+        Check(!nav.GetProperty("visible").GetBoolean(), "No manual episode buttons on a single video");
+        vm.PlayerVm.PlayNextEpisodeAsync().GetAwaiter().GetResult();
+        Check(manualRelated == null, "Manual next stays on the single video");
 
         string? openedBvid = null;
         vm.PlayerVm.OpenVideoRequested += (bvid, _) => openedBvid = bvid;

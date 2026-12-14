@@ -25,6 +25,7 @@ public partial class PlayerView : UserControl
         Loaded += OnLoaded;
     }
 
+    internal Controls.PlayerHostControl Host => PlayerHost;
     public void SetMiniMode(bool enabled) => PlayerHost.SetMiniMode(enabled);
     public void SetFullscreenMode(bool enabled) => PlayerHost.SetFullscreenMode(enabled);
     public void RefreshHostBounds() => PlayerHost.RefreshHostBounds();
@@ -190,7 +191,11 @@ public partial class PlayerView : UserControl
         }
     }
 
-    private void OnPlayerLoadRequested(object payload) => PlayerHost.SendMessage(payload);
+    private void OnPlayerLoadRequested(object payload)
+    {
+        PlayerHost.SendMessage(payload);
+        if (_boundVm != null) PlayerHost.SendMessage(_boundVm.BuildPlaylistNavigation());
+    }
     private void OnPlayerSettingsPushed(object payload) => PlayerHost.SendMessageIfReady(payload);
     private void OnRelatedVideosUpdated(object payload) => PlayerHost.SendMessage(payload);
     private void OnOpenVideoRequested(string bvid, long? cid) => OnPlayVideoRequested(bvid, cid);
@@ -259,6 +264,7 @@ public partial class PlayerView : UserControl
     {
         if (Window.GetWindow(this)?.DataContext is MainViewModel mainVm)
         {
+            if (mainVm.ClosePlayerDrawer()) return;
             if (mainVm.IsFullscreen) mainVm.ExitFullscreen();
             else if (mainVm.IsMiniPlayer) mainVm.ExitMiniPlayer();
         }
@@ -292,7 +298,7 @@ public partial class PlayerView : UserControl
         if (string.IsNullOrWhiteSpace(bvid)) return;
         if (Window.GetWindow(this)?.DataContext is MainViewModel mainVm)
         {
-            _ = mainVm.OpenVideoByIdAsync(bvid, cid);
+            _ = mainVm.PlayFromPlayerAsync(bvid, cid);
         }
     }
 

@@ -6,7 +6,7 @@ if (process.isMainFrame) {
     window: action => ipcRenderer.invoke('window', action),
     openExternal: url => ipcRenderer.invoke('external', url)
   })
-  for (const name of ['desk-mode', 'desk-login']) {
+  for (const name of ['desk-mode', 'desk-login', 'desk-fullscreen-key']) {
     ipcRenderer.on(name, (_, detail) => {
       window.dispatchEvent(new CustomEvent(name, { detail }))
     })

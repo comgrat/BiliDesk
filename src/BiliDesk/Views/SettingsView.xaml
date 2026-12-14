@@ -70,6 +70,17 @@
                             <ColumnDefinition Width="220" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
+                        <TextBlock Text="自动连播倒计时" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <Slider Grid.Column="1" Minimum="3" Maximum="15" SmallChange="1" LargeChange="1" Value="{Binding AutoPlayCountdownSeconds}" TickFrequency="1" IsSnapToTickEnabled="True" />
+                        <TextBlock Grid.Column="2" Text="{Binding AutoPlayCountdownSeconds, StringFormat={}{0} 秒}" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="160" />
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
                         <TextBlock Text="弹幕透明度" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
                         <Slider Grid.Column="1" Minimum="0.2" Maximum="1.0" Value="{Binding DanmakuOpacity}" TickFrequency="0.05" IsSnapToTickEnabled="True" />
                         <TextBlock Grid.Column="2" Text="{Binding DanmakuOpacity, StringFormat={}{0:P0}}" Margin="12,0,0,0" VerticalAlignment="Center" />

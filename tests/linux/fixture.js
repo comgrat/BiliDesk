@@ -9,10 +9,17 @@ const detail = {
   ...card, ownerName: card.authorName, ownerMid: card.authorMid, description: '简介',
   pages: ['第一集', '第二集'].map((displayTitle, i) => ({ cid: String(12+i), displayTitle, durationSeconds: 18 }))
 }
+const collection = {
+  title: '测试合集',
+  sections: [{ episodes: ['BV1col000001', 'BV1col000002'].map((bvid, i) => ({
+    bvid, aid: String(20 + i), cid: String(30 + i), title: '合集视频 ' + (i + 1), index: i + 1
+  })) }]
+}
 const room = { ...card, title: '直播测试', isLive: true, roomId: '95', uid: '55', anchorName: '主播' }
 const season = {
   ...card, title: '番剧测试', seasonId: '17', episodeId: '1221', seasonTypeName: '番剧',
-  episodes: [{ ...card, epId: '1221', displayTitle: '第 1 话' }]
+  episodes: [{ ...card, epId: '1221', displayTitle: '第 1 话' },
+    { ...cards[1], cid: '33', aid: '23', epId: '1222', displayTitle: '第 2 话' }]
 }
 const list = { items: cards, hasMore: false }
 const account = { isLogin: true, mid: '147', userName: '离线测试账号', level: 5, coins: 10 }
@@ -70,6 +77,11 @@ export const desk = {
       return window.desk.api('ClearCache')
     }
     if (name === 'ResolveVideoIdentifier') return args.rawInput.match(/BV[a-zA-Z0-9]{10}/)?.[0] || null
+    if (name === 'GetVideoDetail') {
+      const episode = collection.sections[0].episodes.find(ep => ep.bvid === args.bvidOrAid)
+      if (episode) return structuredClone({ ...detail, ...episode, pages: [], collection })
+      if (args.bvidOrAid === cards[1].bvid) return structuredClone({ ...detail, ...cards[1], pages: [] })
+    }
     if (name === 'SendComment') return { ...ok, rpid: String(nextReply++) }
     if (['PersistentLogin', 'CancelExtension', 'CancelQr'].includes(name)) return false
     // Ignore pre-fixture guest feeds from the initial native smoke test.

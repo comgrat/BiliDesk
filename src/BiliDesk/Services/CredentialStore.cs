@@ -126,6 +126,7 @@ public sealed class CredentialStore
         settings.DefaultVolume = double.IsFinite(settings.DefaultVolume)
             ? Math.Round(Math.Clamp(settings.DefaultVolume, 0.0, 1.0), 2)
             : 0.85;
+        settings.AutoPlayCountdownSeconds = Math.Clamp(settings.AutoPlayCountdownSeconds, 3, 15);
         settings.DefaultPlaybackRate = double.IsFinite(settings.DefaultPlaybackRate)
             ? Math.Clamp(settings.DefaultPlaybackRate, 0.5, 2.0)
             : 1.0;

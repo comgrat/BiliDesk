@@ -19,6 +19,9 @@ void Check(bool ok, string name)
 }
 
 JsonElement Json(object? value) => JsonSerializer.SerializeToElement(value, json);
+var defaults = Json(new AppSettings());
+Check(defaults.GetProperty("defaultVolume").GetDouble() == 0.85, "default volume");
+Check(defaults.GetProperty("autoPlayCountdownSeconds").GetInt32() == 5, "default autoplay countdown");
 async Task<JsonElement> Call(string method, object input) =>
     Json(await desk.InvokeAsync(method, Json(input), CancellationToken.None));
 

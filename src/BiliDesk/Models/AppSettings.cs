@@ -21,6 +21,7 @@ public sealed class AppSettings
     public bool DefaultMuted { get; set; } = false;
     public double DefaultPlaybackRate { get; set; } = 1.0;
     public bool AutoPlayNext { get; set; } = true;
+    public int AutoPlayCountdownSeconds { get; set; } = 5;
     public bool CompactFeedMode { get; set; } = false;
     public bool SidebarCollapsed { get; set; } = false;
     public string PanelPlacementComments { get; set; } = "side";

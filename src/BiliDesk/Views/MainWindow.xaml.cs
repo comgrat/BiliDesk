@@ -27,6 +27,7 @@ public partial class MainWindow : Window
         DataContext = vm;
 
         vm.LoginDialogRequested += OnLoginDialogRequested;
+        vm.PlayerToastRequested += message => ActiveHost.SendMessageIfReady(new { type = "showOsd", message });
         vm.FullscreenChanged += OnFullscreenChanged;
         vm.MiniPlayerChanged += OnMiniPlayerChanged;
         vm.PropertyChanged += (_, args) =>
@@ -39,6 +40,13 @@ public partial class MainWindow : Window
         StateChanged += OnWindowStateChanged;
         Loaded += async (_, _) => await _vm.InitializeAsync();
         Closed += (_, _) => _vm.LivePlayerVm.Dispose();
+        PreviewKeyUp += Window_PreviewKeyUp;
+        PreviewMouseDown += Window_PreviewMouseDown;
+        Deactivated += (_, _) => CancelPlayerKeys();
+        PreviewGotKeyboardFocus += (_, e) =>
+        {
+            if (IsEditing(e.NewFocus)) CancelPlayerKeys();
+        };
     }
 
     private bool _compact;
@@ -232,59 +240,111 @@ public partial class MainWindow : Window
         SearchBox.SelectAll();
     }
 
+    private Controls.PlayerHostControl ActiveHost =>
+        _vm.IsNowPlayingLive ? LivePlayerViewControl.Host : PlayerViewControl.Host;
+
+    private static bool IsEditing(object? source) => source is TextBoxBase or PasswordBox or ComboBox or Slider;
+
+    private void CancelPlayerKeys()
+    {
+        if (_vm.ActiveMediaKind != "none") ActiveHost.SendShortcut("", "cancel");
+    }
+
+    private void Window_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.XButton1) _ = _vm.GoBackAsync();
+        else if (e.ChangedButton == MouseButton.XButton2) _ = _vm.GoForwardAsync();
+        else return;
+        e.Handled = true;
+    }
+
+    private void Window_PreviewKeyUp(object sender, KeyEventArgs e)
+    {
+        if (e.OriginalSource is System.Windows.Interop.HwndHost || IsEditing(e.OriginalSource)) return;
+        if (e.Key is not (Key.Q or Key.Right) || Keyboard.Modifiers != ModifierKeys.None)
+        {
+            if (e.Key is Key.Q or Key.Right) CancelPlayerKeys();
+            return;
+        }
+        if (!_vm.IsPlayerPage && !_vm.IsChromeHidden) return;
+        ActiveHost.SendShortcut(e.Key == Key.Q ? "KeyQ" : "ArrowRight", "up");
+        e.Handled = true;
+    }
+
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.K && Keyboard.Modifiers == ModifierKeys.Control)
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        var modifiers = Keyboard.Modifiers;
+        // Accelerators inside the native child window must consult DOM focus.
+        if (e.OriginalSource is System.Windows.Interop.HwndHost) return;
+        if (key == Key.K && modifiers == ModifierKeys.Control)
         {
             e.Handled = true;
             FocusSearch();
+            return;
         }
-        else if (e.Key == Key.Escape)
-        {
-            if (_vm.IsFullscreen)
-            {
-                e.Handled = true;
-                _vm.ExitFullscreen();
-            }
-            else if (_vm.IsMiniPlayer)
-            {
-                e.Handled = true;
-                _vm.ExitMiniPlayer();
-            }
-        }
-        else if ((e.Key == Key.Left || e.SystemKey == Key.Left) && Keyboard.Modifiers == ModifierKeys.Alt && _vm.CanGoBack && !_vm.IsMiniPlayer)
+        if (key != Key.Escape && IsEditing(e.OriginalSource)) return;
+        if (modifiers == ModifierKeys.Alt && key is Key.Left or Key.Right)
         {
             e.Handled = true;
-            _vm.GoBackCommand.Execute(null);
-        }
-        else if (Keyboard.Modifiers == ModifierKeys.None &&
-                 (_vm.ActiveSection is "player" or "liveplayer" ||
-                  (_vm.ShowNowPlayingBar && e.Key is Key.P or Key.F)) &&
-                 e.OriginalSource is not (TextBoxBase or PasswordBox or ComboBox or Slider or System.Windows.Interop.HwndHost))
-        {
-            // WPF owns keyboard focus after selecting a part. WebView2 handles
-            // keystrokes on the actual video, and text inputs keep normal editing.
-            switch (e.Key)
+            if (!e.IsRepeat)
             {
-                case Key.Space:
-                case Key.K:
-                    if (!e.IsRepeat) _vm.ToggleNowPlayingPause();
-                    break;
-                case Key.P:
-                    if (!e.IsRepeat) _vm.ToggleMiniPlayer();
-                    break;
-                case Key.F:
-                    if (!e.IsRepeat) _vm.ToggleFullscreen();
-                    break;
-                case Key.T:
-                    if (e.IsRepeat) break;
-                    if (_vm.IsNowPlayingLive) _vm.LivePlayerVm.ToggleChatPanel();
-                    else _vm.PlayerVm.ToggleSidePanel();
-                    break;
-                default: return;
+                if (key == Key.Left) _ = _vm.GoBackAsync();
+                else _ = _vm.GoForwardAsync();
             }
-            e.Handled = true;
+            return;
         }
+
+        if (!_vm.IsPlayerPage && !_vm.IsChromeHidden && !(_vm.ShowNowPlayingBar && key is Key.P or Key.F or Key.F12)) return;
+        if (modifiers is not (ModifierKeys.None or ModifierKeys.Shift)) return;
+        bool shift = modifiers == ModifierKeys.Shift;
+        if (shift && key is not (Key.P or Key.N or Key.OemComma or Key.OemPeriod or Key.OemQuestion)) return;
+        if (!shift && key is Key.N or Key.OemComma or Key.OemPeriod) return;
+
+        switch (key)
+        {
+            case Key.Space:
+            case Key.K:
+                if (!e.IsRepeat) _vm.ToggleNowPlayingPause();
+                break;
+            case Key.P when !shift:
+                if (!e.IsRepeat) _vm.ToggleMiniPlayer();
+                break;
+            case Key.F:
+            case Key.F12:
+                if (!e.IsRepeat) _vm.ToggleFullscreen();
+                break;
+            case Key.T:
+                if (e.IsRepeat) break;
+                if (_vm.IsNowPlayingLive) _vm.LivePlayerVm.ToggleChatPanel();
+                else _vm.PlayerVm.ToggleSidePanel();
+                break;
+            case Key.Escape:
+                CancelPlayerKeys();
+                if (!_vm.ClosePlayerDrawer())
+                {
+                    if (_vm.IsFullscreen) _vm.ExitFullscreen();
+                    else if (_vm.IsMiniPlayer) _vm.ExitMiniPlayer();
+                    else ActiveHost.SendShortcut("Escape");
+                }
+                break;
+            default:
+                var code = key switch
+                {
+                    Key.Left => "ArrowLeft", Key.Right => "ArrowRight",
+                    Key.Up => "ArrowUp", Key.Down => "ArrowDown",
+                    Key.OemOpenBrackets => "BracketLeft", Key.OemCloseBrackets => "BracketRight",
+                    Key.OemComma => "Comma", Key.OemPeriod => "Period", Key.OemQuestion => "Slash",
+                    Key.M or Key.D or Key.Q or Key.W or Key.E or Key.S or Key.G or Key.A or
+                        Key.L or Key.R or Key.P or Key.N => "Key" + key,
+                    _ => null
+                };
+                if (code == null) return;
+                if (!e.IsRepeat || key is Key.Left or Key.Up or Key.Down)
+                    ActiveHost.SendShortcut(code, shiftKey: shift);
+                break;
+        }
+        e.Handled = true;
     }
 
     private void Minimize_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
