@@ -9,12 +9,15 @@
                 <TextBlock Text="{Binding PagesCountLabel}"
                            FontSize="13"
                            FontWeight="SemiBold"
-                           Foreground="{DynamicResource TextPrimaryBrush}" />
-                <TextBlock HorizontalAlignment="Right"
-                           Text="播完自动下一集"
-                           FontSize="11"
-                           Foreground="{DynamicResource TextMutedBrush}"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
                            VerticalAlignment="Center" />
+                <CheckBox HorizontalAlignment="Right"
+                          Style="{StaticResource ToggleSwitchStyle}"
+                          Content="自动连播"
+                          IsChecked="{Binding AutoPlayNext}"
+                          FontSize="11.8"
+                          Foreground="{DynamicResource TextSecondaryBrush}"
+                          ToolTip="播完自动连播：优先分P / 合集内连播，再连播相关推荐" />
             </Grid>
 
             <ItemsControl ItemsSource="{Binding Pages}">
@@ -103,17 +106,25 @@
                                    Foreground="{DynamicResource TextMutedBrush}"
                                    Margin="0,2,0,0" />
                     </StackPanel>
-                    <Border Grid.Column="1"
-                            Background="{DynamicResource CyanSoftBrush}"
-                            CornerRadius="6"
-                            Padding="7,2"
-                            VerticalAlignment="Center"
-                            Margin="8,0,0,0">
-                        <TextBlock Text="{Binding CollectionCountLabel}"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="{DynamicResource CyanAccentBrush}" />
-                    </Border>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                        <CheckBox Style="{StaticResource ToggleSwitchStyle}"
+                                  Content="自动连播"
+                                  IsChecked="{Binding AutoPlayNext}"
+                                  FontSize="11.5"
+                                  Foreground="{DynamicResource TextSecondaryBrush}"
+                                  Margin="0,0,10,0"
+                                  Visibility="{Binding HasMultiplePages, Converter={StaticResource InvertBoolToVis}}"
+                                  ToolTip="播完自动连播：优先合集内下一集，合集播完后再连播相关推荐" />
+                        <Border Background="{DynamicResource CyanSoftBrush}"
+                                CornerRadius="6"
+                                Padding="7,2"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="{Binding CollectionCountLabel}"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource CyanAccentBrush}" />
+                        </Border>
+                    </StackPanel>
                 </Grid>
             </Border>
 

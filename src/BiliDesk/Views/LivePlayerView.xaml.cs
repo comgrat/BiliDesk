@@ -34,6 +34,7 @@ public partial class LivePlayerView : UserControl
         {
             _boundVm.PropertyChanged -= OnBoundVmPropertyChanged;
             _boundVm.LiveLoadRequested -= OnLiveLoadRequested;
+            _boundVm.PlayerSettingsPushed -= OnPlayerSettingsPushed;
             _boundVm.LiveDanmakuPushed -= OnLiveDanmakuPushed;
             _boundVm.ChatAppended -= OnChatAppended;
             _boundVm.TogglePlayRequested -= OnTogglePlayRequested;
@@ -45,6 +46,7 @@ public partial class LivePlayerView : UserControl
         {
             _boundVm.PropertyChanged += OnBoundVmPropertyChanged;
             _boundVm.LiveLoadRequested += OnLiveLoadRequested;
+            _boundVm.PlayerSettingsPushed += OnPlayerSettingsPushed;
             _boundVm.LiveDanmakuPushed += OnLiveDanmakuPushed;
             _boundVm.ChatAppended += OnChatAppended;
             _boundVm.TogglePlayRequested += OnTogglePlayRequested;
@@ -83,6 +85,7 @@ public partial class LivePlayerView : UserControl
     }
 
     private void OnLiveLoadRequested(object payload) => LivePlayerHost.SendMessage(payload);
+    private void OnPlayerSettingsPushed(object payload) => LivePlayerHost.SendMessageIfReady(payload);
     private void OnLiveDanmakuPushed(string text, string color, bool isSelf) => LivePlayerHost.PushLiveDanmaku(text, color, isSelf);
     private void OnTogglePlayRequested() => LivePlayerHost.TogglePlayPause();
     private void OnStopRequested() => LivePlayerHost.StopPlayback();

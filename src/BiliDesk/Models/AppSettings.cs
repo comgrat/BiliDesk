@@ -14,10 +14,13 @@ public sealed class AppSettings
     public bool DanmakuEnabled { get; set; } = true;
     public double DanmakuOpacity { get; set; } = 0.85;
     public double DanmakuScale { get; set; } = 1.0;
+    public double DanmakuSpeed { get; set; } = 1.0;
     public double DanmakuAreaRatio { get; set; } = 0.65;
     public string DanmakuStroke { get; set; } = "heavy";
     public double DefaultVolume { get; set; } = 0.85;
+    public bool DefaultMuted { get; set; } = false;
     public double DefaultPlaybackRate { get; set; } = 1.0;
+    public bool AutoPlayNext { get; set; } = true;
     public bool CompactFeedMode { get; set; } = false;
     public bool SidebarCollapsed { get; set; } = false;
     public string PanelPlacementComments { get; set; } = "side";

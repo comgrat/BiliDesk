@@ -20,7 +20,9 @@ const defaults = { home: 'rcmd', live: 'discover', bangumi: 'my_anime', search: 
 
 let user = null
 let settings = { themeMode: 0, blockedAuthors: [], blockedKeywords: [], preferredQuality: 80,
-  danmakuEnabled: true, danmakuScale: 1, danmakuOpacity: .85, danmakuStroke: 'heavy',
+  defaultVolume: 0.85, defaultMuted: false, defaultPlaybackRate: 1,
+  danmakuEnabled: true, danmakuScale: 1, danmakuSpeed: 1, danmakuOpacity: .85, danmakuAreaRatio: .65, danmakuStroke: 'heavy',
+  autoPlayNext: true,
   panelPlacementComments: 'side', panelPlacementDescription: 'bottom',
   panelPlacementRelated: 'side', panelPlacementDanmaku: 'side', panelPlacementPlaylist: 'side' }
 let route = {}
@@ -599,11 +601,13 @@ function applyAppearance() {
 systemLight.onchange = applyAppearance
 
 const placementKeys = ['panelPlacementComments', 'panelPlacementDescription', 'panelPlacementRelated', 'panelPlacementDanmaku', 'panelPlacementPlaylist']
+const playbackSettingKeys = ['defaultVolume', 'defaultMuted', 'defaultPlaybackRate', 'danmakuEnabled', 'danmakuOpacity', 'danmakuScale', 'danmakuSpeed', 'danmakuAreaRatio', 'danmakuStroke', 'autoPlayNext']
 
-function saveSettings(partial) {
+function saveSettings(partial, { syncPlayer = true } = {}) {
   settings = { ...settings, ...partial }
   applyAppearance()
   if (placementKeys.some(k => k in partial)) player.applyLayoutSettings?.()
+  if (syncPlayer && playbackSettingKeys.some(k => k in partial)) player.syncPlaybackSettings?.()
   const snapshot = settings
   writing = writing.then(() => api('SaveSettings', snapshot)).catch(error => toast(errorText(error)))
   if (route.page === 'settings') renderSettings()
@@ -622,7 +626,7 @@ function addBlock(key, value) {
 }
 
 function output(slider) {
-  slider.nextElementSibling.value = slider.id === 'danmakuScale'
+  slider.nextElementSibling.value = (slider.id === 'danmakuScale' || slider.id === 'danmakuSpeed')
     ? Number(slider.value).toFixed(1) + 'x' : Math.round(slider.value * 100) + '%'
 }
 
@@ -633,9 +637,11 @@ function renderSettings() {
     for (const radio of $$(`[name=${key}]`)) radio.checked = radio.value === val
   }
   $('#preferredQuality').value = settings.preferredQuality
-  $('#danmakuEnabled').checked = settings.danmakuEnabled
+  $('#danmakuEnabled').checked = settings.danmakuEnabled !== false
+  $('#autoPlayNext').checked = settings.autoPlayNext !== false
   for (const slider of $$('#preferences [type=range]')) {
-    slider.value = settings[slider.id]
+    const val = settings[slider.id]
+    slider.value = val ?? (slider.id === 'danmakuOpacity' ? 0.85 : 1)
     output(slider)
   }
   for (const key of ['blockedAuthors', 'blockedKeywords']) {
@@ -668,6 +674,7 @@ for (const btn of $$('[data-layout-preset]')) {
 }
 $('#preferredQuality').onchange = e => saveSettings({ preferredQuality: Number(e.target.value) })
 $('#danmakuEnabled').onchange = e => saveSettings({ danmakuEnabled: e.target.checked })
+$('#autoPlayNext').onchange = e => saveSettings({ autoPlayNext: e.target.checked })
 for (const slider of $$('#preferences [type=range]')) {
   slider.oninput = () => output(slider)
   slider.onchange = () => saveSettings({ [slider.id]: Number(slider.value) })

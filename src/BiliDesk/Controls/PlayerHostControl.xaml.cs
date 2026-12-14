@@ -27,6 +27,8 @@ public partial class PlayerHostControl : UserControl
     public event Action? ReloadLiveRequested;
     public event Action? SidebarToggleRequested;
     public event Action? PlaybackEnded;
+    public event Action<string, long?>? PlayVideoRequested;
+    public event Action? PlayNextRequested;
     public event Action<JsonElement>? PlayerSettingsChanged;
 
     public PlayerHostControl()
@@ -186,6 +188,24 @@ public partial class PlayerHostControl : UserControl
                 case "ended":
                     PlaybackEnded?.Invoke();
                     break;
+                case "playVideo":
+                    if (root.TryGetProperty("bvid", out var bvidProp) && bvidProp.ValueKind == JsonValueKind.String)
+                    {
+                        var bvid = bvidProp.GetString();
+                        long? cid = null;
+                        if (root.TryGetProperty("cid", out var cidProp))
+                        {
+                            if (cidProp.ValueKind == JsonValueKind.Number && cidProp.TryGetInt64(out var cidNum) && cidNum > 0)
+                                cid = cidNum;
+                            else if (cidProp.ValueKind == JsonValueKind.String && long.TryParse(cidProp.GetString(), out var cidStr) && cidStr > 0)
+                                cid = cidStr;
+                        }
+                        if (!string.IsNullOrWhiteSpace(bvid)) PlayVideoRequested?.Invoke(bvid, cid);
+                    }
+                    break;
+                case "playNext":
+                    PlayNextRequested?.Invoke();
+                    break;
                 case "settingsChanged":
                     PlayerSettingsChanged?.Invoke(root.Clone());
                     break;
@@ -208,6 +228,13 @@ public partial class PlayerHostControl : UserControl
         {
             _pendingMessages.Enqueue(json);
         }
+    }
+
+    public void SendMessageIfReady(object message)
+    {
+        if (!_isReady || WebPlayer.CoreWebView2 is null) return;
+        var json = JsonSerializer.Serialize(message);
+        Dispatcher.Invoke(() => WebPlayer.CoreWebView2.PostWebMessageAsJson(json));
     }
 
     public void StopPlayback()

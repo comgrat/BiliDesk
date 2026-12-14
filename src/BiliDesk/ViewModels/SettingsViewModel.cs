@@ -17,13 +17,17 @@ public partial class SettingsViewModel : ObservableObject
     private readonly ThemeService _themeService;
     private readonly Action _onFilterChanged;
     private readonly Action<string?> _onWatchLayoutChanged;
+    private readonly Action? _onPlaybackSettingsChanged;
     private readonly Action<string> _notify;
+    private bool _isSyncing;
 
     [ObservableProperty] private AppThemeMode _selectedTheme;
     [ObservableProperty] private QualityChoice _selectedQuality;
     [ObservableProperty] private bool _danmakuEnabled;
     [ObservableProperty] private double _danmakuOpacity;
     [ObservableProperty] private double _danmakuScale;
+    [ObservableProperty] private double _danmakuSpeed;
+    [ObservableProperty] private bool _autoPlayNext;
     [ObservableProperty] private string _panelPlacementComments = "side";
     [ObservableProperty] private string _panelPlacementDescription = "bottom";
     [ObservableProperty] private string _panelPlacementRelated = "side";
@@ -54,13 +58,15 @@ public partial class SettingsViewModel : ObservableObject
         ThemeService themeService,
         Action onFilterChanged,
         Action<string?> onWatchLayoutChanged,
-        Action<string> notify)
+        Action<string> notify,
+        Action? onPlaybackSettingsChanged = null)
     {
         _settings = settings;
         _store = store;
         _themeService = themeService;
         _onFilterChanged = onFilterChanged;
         _onWatchLayoutChanged = onWatchLayoutChanged;
+        _onPlaybackSettingsChanged = onPlaybackSettingsChanged;
         _notify = notify;
 
         _selectedTheme = settings.ThemeMode;
@@ -68,6 +74,8 @@ public partial class SettingsViewModel : ObservableObject
         _danmakuEnabled = settings.DanmakuEnabled;
         _danmakuOpacity = settings.DanmakuOpacity;
         _danmakuScale = settings.DanmakuScale;
+        _danmakuSpeed = Math.Clamp(settings.DanmakuSpeed, 0.5, 2.0);
+        _autoPlayNext = settings.AutoPlayNext;
         _panelPlacementComments = AppSettings.NormalizePlacement(settings.PanelPlacementComments, "side");
         _panelPlacementDescription = AppSettings.NormalizePlacement(settings.PanelPlacementDescription, "bottom");
         _panelPlacementRelated = AppSettings.NormalizePlacement(settings.PanelPlacementRelated, "side");
@@ -92,22 +100,61 @@ public partial class SettingsViewModel : ObservableObject
         _store.SaveSettings(_settings);
     }
 
+    public void SyncFromSettings()
+    {
+        _isSyncing = true;
+        try
+        {
+            DanmakuEnabled = _settings.DanmakuEnabled;
+            DanmakuOpacity = _settings.DanmakuOpacity;
+            DanmakuScale = _settings.DanmakuScale;
+            DanmakuSpeed = Math.Clamp(_settings.DanmakuSpeed, 0.5, 2.0);
+            AutoPlayNext = _settings.AutoPlayNext;
+        }
+        finally
+        {
+            _isSyncing = false;
+        }
+    }
+
     partial void OnDanmakuEnabledChanged(bool value)
     {
+        if (_isSyncing) return;
         _settings.DanmakuEnabled = value;
         _store.SaveSettings(_settings);
+        _onPlaybackSettingsChanged?.Invoke();
     }
 
     partial void OnDanmakuOpacityChanged(double value)
     {
+        if (_isSyncing) return;
         _settings.DanmakuOpacity = value;
         _store.SaveSettings(_settings);
+        _onPlaybackSettingsChanged?.Invoke();
     }
 
     partial void OnDanmakuScaleChanged(double value)
     {
+        if (_isSyncing) return;
         _settings.DanmakuScale = value;
         _store.SaveSettings(_settings);
+        _onPlaybackSettingsChanged?.Invoke();
+    }
+
+    partial void OnDanmakuSpeedChanged(double value)
+    {
+        if (_isSyncing) return;
+        _settings.DanmakuSpeed = Math.Round(Math.Clamp(value, 0.5, 2.0), 1);
+        _store.SaveSettings(_settings);
+        _onPlaybackSettingsChanged?.Invoke();
+    }
+
+    partial void OnAutoPlayNextChanged(bool value)
+    {
+        if (_isSyncing) return;
+        _settings.AutoPlayNext = value;
+        _store.SaveSettings(_settings);
+        _onPlaybackSettingsChanged?.Invoke();
     }
 
     partial void OnPanelPlacementCommentsChanged(string value)

@@ -54,10 +54,15 @@
                                   DisplayMemberPath="Label" />
                     </Grid>
 
-                    <CheckBox Content="默认开启 60fps Canvas 弹幕"
+                    <CheckBox Style="{StaticResource ToggleSwitchStyle}"
+                              Content="默认开启 60fps Canvas 弹幕"
                               IsChecked="{Binding DanmakuEnabled}"
-                              Foreground="{DynamicResource TextPrimaryBrush}"
-                              Margin="0,0,0,12" />
+                              Margin="0,0,0,10" />
+
+                    <CheckBox Style="{StaticResource ToggleSwitchStyle}"
+                              Content="播完自动连播（优先分P / 合集内连播，再连播相关推荐）"
+                              IsChecked="{Binding AutoPlayNext}"
+                              Margin="0,0,0,14" />
 
                     <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
@@ -70,7 +75,7 @@
                         <TextBlock Grid.Column="2" Text="{Binding DanmakuOpacity, StringFormat={}{0:P0}}" Margin="12,0,0,0" VerticalAlignment="Center" />
                     </Grid>
 
-                    <Grid>
+                    <Grid Margin="0,0,0,10">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="160" />
                             <ColumnDefinition Width="220" />
@@ -79,6 +84,17 @@
                         <TextBlock Text="弹幕字号缩放" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
                         <Slider Grid.Column="1" Minimum="0.7" Maximum="1.4" Value="{Binding DanmakuScale}" TickFrequency="0.1" IsSnapToTickEnabled="True" />
                         <TextBlock Grid.Column="2" Text="{Binding DanmakuScale, StringFormat={}{0:0.0}x}" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="160" />
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="弹幕滚动速度" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <Slider Grid.Column="1" Minimum="0.5" Maximum="2.0" Value="{Binding DanmakuSpeed}" TickFrequency="0.1" IsSnapToTickEnabled="True" />
+                        <TextBlock Grid.Column="2" Text="{Binding DanmakuSpeed, StringFormat={}{0:0.0}x}" Margin="12,0,0,0" VerticalAlignment="Center" />
                     </Grid>
                 </StackPanel>
             </Border>

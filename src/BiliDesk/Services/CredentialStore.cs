@@ -17,6 +17,7 @@ public sealed class CredentialStore
     private readonly string _appDataDir;
     private readonly string _sessionPath;
     private readonly string _settingsPath;
+    private readonly object _settingsLock = new();
 
     public CredentialStore()
     {
@@ -69,28 +70,80 @@ public sealed class CredentialStore
 
     public AppSettings LoadSettings()
     {
-        try
+        lock (_settingsLock)
         {
-            if (!File.Exists(_settingsPath)) return new AppSettings();
-            var json = File.ReadAllText(_settingsPath, Encoding.UTF8);
-            return JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
-        }
-        catch
-        {
-            return new AppSettings();
+            try
+            {
+                if (!File.Exists(_settingsPath)) return new AppSettings();
+                var json = File.ReadAllText(_settingsPath, Encoding.UTF8);
+                var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+                NormalizeSettings(settings);
+                return settings;
+            }
+            catch
+            {
+                return new AppSettings();
+            }
         }
     }
 
     public void SaveSettings(AppSettings settings)
     {
-        try
+        lock (_settingsLock)
         {
+            NormalizeSettings(settings);
             var json = JsonSerializer.Serialize(settings, JsonOptions);
-            File.WriteAllText(_settingsPath, json, Encoding.UTF8);
+            var tmpPath = _settingsPath + ".tmp";
+
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    Directory.CreateDirectory(_appDataDir);
+                    File.WriteAllText(tmpPath, json, Encoding.UTF8);
+                    File.Move(tmpPath, _settingsPath, overwrite: true);
+                    return;
+                }
+                catch
+                {
+                    if (attempt < 2) Thread.Sleep(15);
+                }
+            }
+
+            try
+            {
+                File.WriteAllText(_settingsPath, json, Encoding.UTF8);
+            }
+            catch
+            {
+                // Ignore unrecoverable IO failures
+            }
         }
-        catch
+    }
+
+    private static void NormalizeSettings(AppSettings settings)
+    {
+        settings.DefaultVolume = double.IsFinite(settings.DefaultVolume)
+            ? Math.Round(Math.Clamp(settings.DefaultVolume, 0.0, 1.0), 2)
+            : 0.85;
+        settings.DefaultPlaybackRate = double.IsFinite(settings.DefaultPlaybackRate)
+            ? Math.Clamp(settings.DefaultPlaybackRate, 0.5, 2.0)
+            : 1.0;
+        settings.DanmakuOpacity = double.IsFinite(settings.DanmakuOpacity)
+            ? Math.Clamp(settings.DanmakuOpacity, 0.2, 1.0)
+            : 0.85;
+        settings.DanmakuScale = double.IsFinite(settings.DanmakuScale)
+            ? Math.Clamp(settings.DanmakuScale, 0.7, 1.4)
+            : 1.0;
+        settings.DanmakuSpeed = double.IsFinite(settings.DanmakuSpeed)
+            ? Math.Round(Math.Clamp(settings.DanmakuSpeed, 0.5, 2.0), 1)
+            : 1.0;
+        settings.DanmakuAreaRatio = double.IsFinite(settings.DanmakuAreaRatio)
+            ? Math.Clamp(settings.DanmakuAreaRatio, 0.2, 1.0)
+            : 0.65;
+        if (string.IsNullOrWhiteSpace(settings.DanmakuStroke))
         {
-            // Ignore transient IO failures
+            settings.DanmakuStroke = "heavy";
         }
     }
 }

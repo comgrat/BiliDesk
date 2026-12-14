@@ -767,10 +767,12 @@ public sealed partial class BiliApiService : IDisposable
                         var aid = GetInt64(ep, "aid");
                         if (string.IsNullOrWhiteSpace(bvid) && aid <= 0) continue;
 
-                        int dur = 0;
+                        int dur = GetInt32(ep, "duration");
+                        string coverUrl = NormalizeUrl(GetString(ep, "cover"));
                         if (ep.TryGetProperty("arc", out var arc) && arc.ValueKind == JsonValueKind.Object)
                         {
-                            dur = GetInt32(arc, "duration");
+                            if (dur <= 0) dur = GetInt32(arc, "duration");
+                            if (string.IsNullOrEmpty(coverUrl)) coverUrl = NormalizeUrl(GetString(arc, "pic"));
                         }
                         if (dur <= 0 && ep.TryGetProperty("page", out var epPage) && epPage.ValueKind == JsonValueKind.Object)
                         {
@@ -791,6 +793,7 @@ public sealed partial class BiliApiService : IDisposable
                             Cid = GetInt64(ep, "cid"),
                             Bvid = bvid,
                             Title = epTitle,
+                            CoverUrl = coverUrl,
                             DurationSeconds = dur,
                             SectionTitle = section.Title,
                             Index = globalIndex

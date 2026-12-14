@@ -195,6 +195,7 @@ export function createPlayer(root, ctx) {
     },
     toggleMini,
     applyLayoutSettings(preferredSideTab = null) { session?.arrangeModules(false, preferredSideTab); },
+    syncPlaybackSettings() { session?.syncPlaybackSettings(); },
     refreshUser() { return session?.refreshUser(); },
     togglePlay() { session?.send({ type: 'togglePlay' }); },
     key(event) {
@@ -226,6 +227,8 @@ class WatchSession {
     this.collectionEpisodes = [];
     this.collectionTitle = '';
     this.partButtons = [];
+    this.relatedVideos = [];
+    this.autoPlayInputs = [];
 
     this.frame = el('iframe', '');
     this.frame.title = 'BiliDesk 播放器';
@@ -656,13 +659,15 @@ class WatchSession {
       }
       this.relations.isFollowingOwner = detail.isFollowed;
       this.pages = this.series ? detail.episodes : detail.pages?.length ? detail.pages : [detail];
+      this.relatedVideos = [];
       this.collectionTitle = detail.collection?.title || '';
       this.collectionEpisodes = (detail.collection?.sections || []).flatMap(sec => sec.episodes || []);
       const index = this.series
         ? this.pages.findIndex(p => String(p.epId) === String(epId > 0 ? epId : detail.lastWatchedEpId))
         : this.pages.findIndex(p => String(p.cid) === String(cid));
-      this.renderPlaylistModule();
       const page = this.pages[Math.max(0, index)];
+      this.page = null;
+      this.renderPlaylistModule();
       const resume = this.series && !(epId > 0) && page.epId === detail.lastWatchedEpId &&
         detail.lastWatchedSeconds > 5 && (!page.durationSeconds || detail.lastWatchedSeconds < page.durationSeconds - 15);
       this.select(page, resume ? detail.lastWatchedSeconds : 0);
@@ -698,6 +703,7 @@ class WatchSession {
     this.renderInfo();
     this.partButtons.forEach((b, index) => b.classList.toggle('selected', this.pages[index] === page));
     this.partButtons[this.pages.indexOf(page)]?.scrollIntoView({ block: 'nearest' });
+    this.syncCollectionSelection();
     this.quality = this.ctx.settings().preferredQuality || 80;
     this.loadStream(startTime);
     this.loadDanmaku(page);
@@ -716,22 +722,217 @@ class WatchSession {
     this.refreshTabLabels();
   }
 
+  findCurrentPageIndex() {
+    if (!this.page || !this.pages.length) return -1;
+    const direct = this.pages.indexOf(this.page);
+    if (direct >= 0) return direct;
+    return this.pages.findIndex(p =>
+      String(p.cid) === String(this.page.cid) && (!this.series || String(p.epId) === String(this.page.epId)));
+  }
+
+  findCurrentCollectionEpisodeIndex() {
+    if (!(this.collectionEpisodes.length > 1) || !this.detail) return -1;
+    const curBvid = (this.detail.bvid || '').toLowerCase();
+    const curAid = String(this.detail.aid || '');
+    const curCid = String(this.page?.cid || this.detail.cid || '');
+
+    const sameVideo = ep =>
+      (ep.bvid && curBvid && ep.bvid.toLowerCase() === curBvid) ||
+      (ep.aid && curAid && String(ep.aid) === curAid);
+
+    if (curCid && curCid !== '0') {
+      const exact = this.collectionEpisodes.findIndex(ep => sameVideo(ep) && ep.cid && String(ep.cid) === curCid);
+      if (exact >= 0) return exact;
+    }
+    return this.collectionEpisodes.findIndex(sameVideo);
+  }
+
+  syncCollectionSelection() {
+    if (!this.collectionButtons?.length) return;
+    const curIdx = this.findCurrentCollectionEpisodeIndex();
+    this.collectionButtons.forEach((btn, i) => btn.classList.toggle('selected', i === curIdx));
+  }
+
   playNext() {
-    if (this.page && this.pages.length > 1) {
-      const nextIdx = this.pages.indexOf(this.page) + 1;
+    // Priority 1: Next P / Bangumi episode
+    if (this.pages.length > 1) {
+      const nextIdx = this.findCurrentPageIndex() + 1;
       if (nextIdx > 0 && nextIdx < this.pages.length) {
         this.select(this.pages[nextIdx]);
         return;
       }
     }
+    // Priority 2: Next episode inside current UGC collection (合集内连播优先)
     if (this.collectionEpisodes.length > 1 && this.detail) {
-      const curIdx = this.collectionEpisodes.findIndex(ep =>
-        (ep.bvid && ep.bvid === this.detail.bvid) || (ep.aid && String(ep.aid) === String(this.detail.aid)));
+      const curIdx = this.findCurrentCollectionEpisodeIndex();
       const nextEp = curIdx >= 0 ? this.collectionEpisodes[curIdx + 1] : null;
       if (nextEp) {
-        this.ctx.play({ bvid: nextEp.bvid, cid: Number(nextEp.cid) ? nextEp.cid : undefined });
+        this.ctx.play({
+          bvid: nextEp.bvid || (nextEp.aid ? 'av' + nextEp.aid : undefined),
+          cid: Number(nextEp.cid) ? nextEp.cid : undefined
+        });
+        return;
       }
     }
+    // Priority 3: First related video only after multi-P & collection finish
+    const nextRelated = (this.relatedVideos || []).find(v => v?.bvid && v.bvid !== this.bvid);
+    if (nextRelated) {
+      this.ctx.play(nextRelated);
+    }
+  }
+
+  buildPlayerSettingsPayload(settings) {
+    const s = settings || {};
+    return {
+      volume: typeof s.defaultVolume === 'number' && Number.isFinite(s.defaultVolume) ? s.defaultVolume : 0.85,
+      muted: Boolean(s.defaultMuted),
+      playbackRate: this.live ? 1 : (typeof s.defaultPlaybackRate === 'number' && Number.isFinite(s.defaultPlaybackRate) ? s.defaultPlaybackRate : 1),
+      danmakuEnabled: s.danmakuEnabled !== false,
+      danmakuOpacity: typeof s.danmakuOpacity === 'number' && Number.isFinite(s.danmakuOpacity) ? s.danmakuOpacity : 0.85,
+      danmakuScale: typeof s.danmakuScale === 'number' && Number.isFinite(s.danmakuScale) ? s.danmakuScale : 1,
+      danmakuSpeed: typeof s.danmakuSpeed === 'number' && Number.isFinite(s.danmakuSpeed) ? s.danmakuSpeed : 1,
+      danmakuArea: typeof s.danmakuAreaRatio === 'number' && Number.isFinite(s.danmakuAreaRatio) ? s.danmakuAreaRatio : 0.65,
+      danmakuStroke: s.danmakuStroke || 'heavy',
+      autoPlayNext: s.autoPlayNext !== false
+    };
+  }
+
+  syncAutoPlayControls() {
+    const enabled = this.ctx.settings()?.autoPlayNext !== false;
+    for (const input of this.autoPlayInputs || []) {
+      input.checked = enabled;
+    }
+  }
+
+  syncPlaybackSettings() {
+    this.syncAutoPlayControls();
+    this.send({ type: 'updateSettings', settings: this.buildPlayerSettingsPayload(this.ctx.settings()) });
+  }
+
+  pushRelatedToPlayer() {
+    if (this.live || this.disposed) return;
+    const pageIdx = this.findCurrentPageIndex();
+    const epIdx = this.findCurrentCollectionEpisodeIndex();
+    const curBvidLower = (this.bvid || '').toLowerCase();
+
+    const relatedPool = (this.relatedVideos || [])
+      .filter(v => v?.bvid && v.bvid.toLowerCase() !== curBvidLower);
+
+    let nextItem = null;
+    let nextKind = null;
+    let nextBvid = '';
+
+    // Priority 1: Next P / Bangumi episode
+    if (this.pages.length > 1 && pageIdx >= 0 && pageIdx + 1 < this.pages.length) {
+      const nextPage = this.pages[pageIdx + 1];
+      nextKind = 'page';
+      nextBvid = nextPage.bvid || '';
+      nextItem = {
+        kind: 'page',
+        badge: this.series
+          ? `下一集 (${pageIdx + 2}/${this.pages.length})`
+          : `下一P (P${pageIdx + 2}/${this.pages.length})`,
+        title: nextPage.displayTitle || nextPage.partTitle || this.detail?.title || '',
+        subtitle: this.detail?.title || '',
+        coverUrl: this.detail?.coverUrl ? this.ctx.image(this.detail.coverUrl) : '',
+        durationText: nextPage.durationSeconds ? duration(nextPage.durationSeconds) : '',
+        bvid: nextPage.bvid || '',
+        cid: Number(nextPage.cid) || 0
+      };
+    }
+
+    // Priority 2: Next episode inside current UGC collection (合集内连播优先)
+    if (!nextItem && this.collectionEpisodes.length > 1 && this.detail && epIdx >= 0 && epIdx + 1 < this.collectionEpisodes.length) {
+      const nextEp = this.collectionEpisodes[epIdx + 1];
+      const cover = nextEp.coverUrl || this.detail.coverUrl;
+      nextKind = 'collection';
+      nextBvid = nextEp.bvid || '';
+      nextItem = {
+        kind: 'collection',
+        badge: `合集下一集 (${epIdx + 2}/${this.collectionEpisodes.length})`,
+        title: nextEp.displayTitle || nextEp.title || '',
+        subtitle: this.collectionTitle || '视频合集',
+        coverUrl: cover ? this.ctx.image(cover) : '',
+        durationText: nextEp.durationSeconds ? duration(nextEp.durationSeconds) : '',
+        bvid: nextEp.bvid || (nextEp.aid ? 'av' + nextEp.aid : ''),
+        cid: Number(nextEp.cid) || 0
+      };
+    }
+
+    // Priority 3: First related video only after multi-P & collection finish
+    const collectionFinished = this.collectionEpisodes.length > 1 && epIdx >= 0 && epIdx === this.collectionEpisodes.length - 1;
+    if (!nextItem && relatedPool.length > 0) {
+      const first = relatedPool[0];
+      nextKind = 'related';
+      nextBvid = first.bvid || '';
+      nextItem = {
+        kind: 'related',
+        badge: collectionFinished ? '合集已播完 · 相关推荐' : '即将播放 · 相关推荐',
+        title: first.title || '',
+        subtitle: chips(first.authorName, first.viewCountText ? first.viewCountText + ' 播放' : ''),
+        coverUrl: first.coverUrl ? this.ctx.image(first.coverUrl) : '',
+        durationText: first.durationText || '',
+        bvid: first.bvid || '',
+        cid: Number(first.cid) || 0
+      };
+    }
+
+    // Build end-screen cards: prioritize remaining collection episodes before related recommendations
+    const items = [];
+    const seen = new Set(curBvidLower ? [curBvidLower] : []);
+    let collectionCardCount = 0;
+
+    if (this.collectionEpisodes.length > 1 && this.detail && epIdx >= 0) {
+      const startEp = nextKind === 'collection' ? epIdx + 2 : epIdx + 1;
+      for (let i = startEp; i < this.collectionEpisodes.length && items.length < 6; i++) {
+        const ep = this.collectionEpisodes[i];
+        const targetId = ep.bvid || (ep.aid ? 'av' + ep.aid : '');
+        if (!targetId) continue;
+        seen.add(targetId.toLowerCase());
+        const cover = ep.coverUrl || this.detail.coverUrl;
+        items.push({
+          bvid: targetId,
+          cid: Number(ep.cid) || 0,
+          badge: `合集 ${i + 1}/${this.collectionEpisodes.length}`,
+          title: ep.displayTitle || ep.title || `第 ${i + 1} 集`,
+          authorName: this.collectionTitle || '视频合集',
+          coverUrl: cover ? this.ctx.image(cover) : '',
+          durationText: ep.durationSeconds ? duration(ep.durationSeconds) : '',
+          viewCountText: ''
+        });
+        collectionCardCount++;
+      }
+    }
+
+    let relatedCardCount = 0;
+    const skipNextRelated = nextKind === 'related' && relatedPool.length > 6 && nextBvid;
+    for (const v of relatedPool) {
+      if (items.length >= 6) break;
+      const lower = v.bvid.toLowerCase();
+      if (skipNextRelated && lower === nextBvid.toLowerCase()) continue;
+      if (seen.has(lower)) continue;
+      seen.add(lower);
+      items.push({
+        bvid: v.bvid,
+        cid: Number(v.cid) || 0,
+        badge: '',
+        title: v.title || '',
+        authorName: v.authorName || '',
+        coverUrl: v.coverUrl ? this.ctx.image(v.coverUrl) : '',
+        durationText: v.durationText || '',
+        viewCountText: v.viewCountText || ''
+      });
+      relatedCardCount++;
+    }
+
+    let sectionTitle = collectionFinished ? '合集已播完 · 相关推荐' : '接下来看什么 · 相关推荐';
+    if (collectionCardCount > 0 && relatedCardCount === 0) {
+      sectionTitle = this.collectionTitle ? `合集后续 · ${this.collectionTitle}` : '合集后续内容';
+    } else if (collectionCardCount > 0 && relatedCardCount > 0) {
+      sectionTitle = '合集后续 · 相关推荐';
+    }
+
+    this.send({ type: 'relatedVideos', sectionTitle, items, nextItem });
   }
 
   async loadStream(startTime = 0) {
@@ -752,14 +953,10 @@ class WatchSession {
         type: this.live ? 'loadLive' : 'load',
         payload: {
           ...stream, startTime, title, coverUrl: detail.coverUrl ? ctx.image(detail.coverUrl) : null,
-          settings: {
-            volume: settings.defaultVolume, playbackRate: this.live ? 1 : settings.defaultPlaybackRate,
-            danmakuEnabled: settings.danmakuEnabled, danmakuOpacity: settings.danmakuOpacity,
-            danmakuScale: settings.danmakuScale, danmakuArea: settings.danmakuAreaRatio,
-            danmakuStroke: settings.danmakuStroke || 'heavy'
-          }
+          settings: this.buildPlayerSettingsPayload(settings)
         }
       });
+      if (!this.live) this.pushRelatedToPlayer();
     } catch (error) {
       if (request === this.streamId) this.fail(error, () => this.loadStream(startTime));
     }
@@ -803,14 +1000,24 @@ class WatchSession {
         }
         break;
       case 'settingsChanged': {
-        const map = { volume: 'defaultVolume', playbackRate: 'defaultPlaybackRate', danmakuArea: 'danmakuAreaRatio',
-          danmakuEnabled: 'danmakuEnabled', danmakuScale: 'danmakuScale', danmakuOpacity: 'danmakuOpacity',
-          danmakuStroke: 'danmakuStroke' };
+        const map = {
+          volume: 'defaultVolume',
+          muted: 'defaultMuted',
+          playbackRate: 'defaultPlaybackRate',
+          danmakuArea: 'danmakuAreaRatio',
+          danmakuEnabled: 'danmakuEnabled',
+          danmakuScale: 'danmakuScale',
+          danmakuSpeed: 'danmakuSpeed',
+          danmakuOpacity: 'danmakuOpacity',
+          danmakuStroke: 'danmakuStroke',
+          autoPlayNext: 'autoPlayNext'
+        };
         const patch = {};
         for (const [key, setting] of Object.entries(map)) {
           if (key in msg && !(this.live && key === 'playbackRate')) patch[setting] = msg[key];
         }
-        this.ctx.saveSettings(patch);
+        this.ctx.saveSettings(patch, { syncPlayer: false });
+        if ('autoPlayNext' in patch) this.syncAutoPlayControls();
         break;
       }
       case 'streamExpired':
@@ -820,7 +1027,7 @@ class WatchSession {
         break;
       case 'qualityChange':
         this.quality = msg.qualityId;
-        if (!this.live) this.ctx.saveSettings({ preferredQuality: this.quality });
+        if (!this.live) this.ctx.saveSettings({ preferredQuality: this.quality }, { syncPlayer: false });
         this.loadStream(msg.currentTime);
         break;
       case 'reloadLive':
@@ -830,20 +1037,43 @@ class WatchSession {
         this.toggleSidebar();
         break;
       case 'ended':
+        // Player end-screen overlay coordinates auto-play countdown and emits playNext / playVideo.
+        break;
+      case 'playNext':
         this.playNext();
         break;
+      case 'playVideo':
+        if (msg.bvid) this.ctx.play({ bvid: msg.bvid, cid: Number(msg.cid) ? msg.cid : undefined });
+        break;
     }
+  }
+
+  createAutoPlayToggle(labelText = '自动连播') {
+    const checkbox = el('input', '');
+    checkbox.type = 'checkbox';
+    checkbox.checked = this.ctx.settings()?.autoPlayNext !== false;
+    checkbox.onchange = () => {
+      this.ctx.saveSettings({ autoPlayNext: checkbox.checked });
+      this.syncAutoPlayControls();
+    };
+    this.autoPlayInputs.push(checkbox);
+    const track = el('span', 'ui-switch-track', el('span', 'ui-switch-thumb'));
+    const label = el('label', 'ui-switch watch-autoplay-toggle', checkbox, track, el('span', '', labelText));
+    label.title = '播完自动连播：优先分P / 合集内连播，再连播相关推荐';
+    return label;
   }
 
   renderPlaylistModule() {
     const panel = this.modules.playlist;
     panel.replaceChildren();
     this.partButtons = [];
+    this.collectionButtons = [];
+    this.autoPlayInputs = [];
 
     if (this.pages.length > 1) {
       const head = el('div', 'watch-section-head',
         el('strong', '', this.series ? `选集 (${this.pages.length})` : `分P (${this.pages.length})`),
-        el('small', '', '播完自动下一集'));
+        this.createAutoPlayToggle('自动连播'));
       const partList = el('div', 'watch-part-list');
       this.partButtons = this.pages.map(page => {
         const title = page.displayTitle || page.partTitle || this.detail.title;
@@ -857,11 +1087,14 @@ class WatchSession {
     }
 
     if (this.collectionEpisodes.length > 1) {
+      const right = el('div', 'watch-collection-right',
+        this.pages.length <= 1 ? this.createAutoPlayToggle('自动连播') : null,
+        el('span', 'watch-collection-badge', `合集 (${this.collectionEpisodes.length})`));
       const header = el('div', 'watch-collection-card',
         el('div', 'watch-collection-meta',
           el('strong', 'watch-ellipsis', this.collectionTitle || '视频合集'),
           el('small', '', '视频合集 · 点击切换合集内视频')),
-        el('span', 'watch-collection-badge', `合集 (${this.collectionEpisodes.length})`));
+        right);
       const colList = el('div', 'watch-collection-list');
       for (let i = 0; i < this.collectionEpisodes.length; i++) {
         const ep = this.collectionEpisodes[i];
@@ -871,8 +1104,8 @@ class WatchSession {
         const entry = button(
           el('span', 'watch-part-num', String(ep.index || (i + 1)).padStart(2, '0')),
           () => {
-            if (!isCurrent) {
-              this.ctx.play({ bvid: ep.bvid, cid: Number(ep.cid) ? ep.cid : undefined });
+            if (i !== this.findCurrentCollectionEpisodeIndex()) {
+              this.ctx.play({ bvid: ep.bvid || (ep.aid ? 'av' + ep.aid : undefined), cid: Number(ep.cid) ? ep.cid : undefined });
             }
           },
           'watch-part' + (isCurrent ? ' selected' : ''),
@@ -880,6 +1113,7 @@ class WatchSession {
         entry.append(el('span', 'watch-ellipsis', title));
         if (ep.durationSeconds) entry.append(el('small', '', duration(ep.durationSeconds)));
         colList.append(entry);
+        this.collectionButtons.push(entry);
       }
       panel.append(header, colList);
     }
@@ -945,12 +1179,14 @@ class WatchSession {
     try {
       const videos = bvid ? await api('GetRelatedVideos', { bvid }) : [];
       if (bvid !== this.bvid || this.disposed) return;
-      if (!videos.length) {
+      this.relatedVideos = (videos || []).slice(0, 20);
+      this.pushRelatedToPlayer();
+      if (!this.relatedVideos.length) {
         panel.textContent = '暂无相关推荐';
         return;
       }
       const grid = el('div', 'watch-related-grid');
-      for (const video of videos.slice(0, 20)) {
+      for (const video of this.relatedVideos) {
         const img = el('img', '');
         img.alt = '';
         img.loading = 'lazy';

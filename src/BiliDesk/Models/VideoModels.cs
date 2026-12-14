@@ -117,6 +117,7 @@ public sealed partial class VideoCollectionEpisode : ObservableObject
     public long Cid { get; set; }
     public string Bvid { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
+    public string CoverUrl { get; set; } = string.Empty;
     public int DurationSeconds { get; set; }
     public string SectionTitle { get; set; } = string.Empty;
     public int Index { get; set; }

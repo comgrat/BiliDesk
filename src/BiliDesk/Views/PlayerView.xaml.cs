@@ -43,6 +43,9 @@ public partial class PlayerView : UserControl
         {
             _boundVm.PropertyChanged -= OnBoundVmPropertyChanged;
             _boundVm.PlayerLoadRequested -= OnPlayerLoadRequested;
+            _boundVm.PlayerSettingsPushed -= OnPlayerSettingsPushed;
+            _boundVm.RelatedVideosUpdated -= OnRelatedVideosUpdated;
+            _boundVm.OpenVideoRequested -= OnOpenVideoRequested;
             _boundVm.DanmakuUpdated -= OnDanmakuUpdated;
             _boundVm.LocalDanmakuAppended -= OnLocalDanmakuAppended;
             _boundVm.SeekRequested -= OnSeekRequested;
@@ -59,6 +62,9 @@ public partial class PlayerView : UserControl
         {
             _boundVm.PropertyChanged += OnBoundVmPropertyChanged;
             _boundVm.PlayerLoadRequested += OnPlayerLoadRequested;
+            _boundVm.PlayerSettingsPushed += OnPlayerSettingsPushed;
+            _boundVm.RelatedVideosUpdated += OnRelatedVideosUpdated;
+            _boundVm.OpenVideoRequested += OnOpenVideoRequested;
             _boundVm.DanmakuUpdated += OnDanmakuUpdated;
             _boundVm.LocalDanmakuAppended += OnLocalDanmakuAppended;
             _boundVm.SeekRequested += OnSeekRequested;
@@ -82,6 +88,8 @@ public partial class PlayerView : UserControl
         PlayerHost.MiniPlayerToggleRequested -= OnMiniPlayerToggleRequested;
         PlayerHost.SidebarToggleRequested -= OnSidebarToggleRequested;
         PlayerHost.PlaybackEnded -= OnPlaybackEnded;
+        PlayerHost.PlayVideoRequested -= OnPlayVideoRequested;
+        PlayerHost.PlayNextRequested -= OnPlayNextRequested;
         PlayerHost.PlayerSettingsChanged -= OnPlayerSettingsChanged;
 
         PlayerHost.QualityChangeRequested += OnQualityChangeRequested;
@@ -95,6 +103,8 @@ public partial class PlayerView : UserControl
         PlayerHost.MiniPlayerToggleRequested += OnMiniPlayerToggleRequested;
         PlayerHost.SidebarToggleRequested += OnSidebarToggleRequested;
         PlayerHost.PlaybackEnded += OnPlaybackEnded;
+        PlayerHost.PlayVideoRequested += OnPlayVideoRequested;
+        PlayerHost.PlayNextRequested += OnPlayNextRequested;
         PlayerHost.PlayerSettingsChanged += OnPlayerSettingsChanged;
     }
 
@@ -150,6 +160,9 @@ public partial class PlayerView : UserControl
     }
 
     private void OnPlayerLoadRequested(object payload) => PlayerHost.SendMessage(payload);
+    private void OnPlayerSettingsPushed(object payload) => PlayerHost.SendMessageIfReady(payload);
+    private void OnRelatedVideosUpdated(object payload) => PlayerHost.SendMessage(payload);
+    private void OnOpenVideoRequested(string bvid, long? cid) => OnPlayVideoRequested(bvid, cid);
     private void OnDanmakuUpdated(object payload) => PlayerHost.SendMessage(payload);
     private void OnLocalDanmakuAppended(string text, string color) => PlayerHost.AppendLocalDanmaku(text, color);
     private void OnSeekRequested(double seconds) => PlayerHost.SeekTo(seconds);
@@ -232,9 +245,23 @@ public partial class PlayerView : UserControl
 
     private void OnPlaybackEnded()
     {
+        // End-screen overlay inside PlayerHost coordinates auto-play countdown and emits playNext/playVideo.
+    }
+
+    private void OnPlayNextRequested()
+    {
         if (_boundVm is not null)
         {
             _ = _boundVm.PlayNextPageIfAvailableAsync();
+        }
+    }
+
+    private void OnPlayVideoRequested(string bvid, long? cid)
+    {
+        if (string.IsNullOrWhiteSpace(bvid)) return;
+        if (Window.GetWindow(this)?.DataContext is MainViewModel mainVm)
+        {
+            _ = mainVm.OpenVideoByIdAsync(bvid, cid);
         }
     }
 

@@ -114,6 +114,11 @@ internal static class Program
         Check(playerJs.Contains("buildSprite") && playerJs.Contains("scratchCanvas") && playerJs.Contains("syncOpacity"),
             "Danmaku engine flattens strokes onto offscreen sprites with unified layer opacity");
         Check(playerJs.Contains("videoDimensions"), "Player reports decoded video dimensions to host");
+        Check(playerHtml.Contains("dmSpeed") && playerHtml.Contains("endOverlay") && playerHtml.Contains("btnAutoPlay") && playerHtml.Contains("endAutoPlayToggle") && playerHtml.Contains("ui-switch-track"),
+            "Player HTML includes danmaku speed slider, unified autoplay toggle switches, and post-playback recommendations overlay");
+        Check(playerJs.Contains("applyUserVolume") && playerJs.Contains("speedScale") && playerJs.Contains("showEndOverlay") && playerJs.Contains("playVideo") && playerJs.Contains("playNext") && playerJs.Contains("updateSettings"),
+            "Player JS supports unified volume/mute persistence, danmaku speed, autoplay toggle, and end-screen recommendations");
+        CheckPlaybackSettingsAndEndScreen(store, vm);
         Console.WriteLine("PASS WPF mini player has a single restore action and player HUD checks");
         vm.LivePlayerVm.Dispose();
         return 0;
@@ -312,6 +317,102 @@ internal static class Program
         vm.CloseBackgroundMediaCommand.Execute(null);
         layout();
         Console.WriteLine("PASS WPF triple-action active colors, YouTube layout interactions, and video/live share buttons");
+    }
+
+    private static void CheckPlaybackSettingsAndEndScreen(CredentialStore store, MainViewModel vm)
+    {
+        var defaults = new AppSettings();
+        Check(Math.Abs(defaults.DefaultVolume - 0.85) < 0.001 && !defaults.DefaultMuted
+              && Math.Abs(defaults.DanmakuSpeed - 1.0) < 0.001 && defaults.AutoPlayNext,
+            "AppSettings defaults are valid");
+
+        // Player settingsChanged updates settings, persists atomically, and syncs SettingsVm & LivePlayerVm
+        int livePushCount = 0;
+        vm.LivePlayerVm.PlayerSettingsPushed += _ => livePushCount++;
+        using (var doc = System.Text.Json.JsonDocument.Parse("{\"volume\":0.42,\"muted\":true,\"danmakuSpeed\":1.6,\"autoPlayNext\":false}"))
+        {
+            vm.PlayerVm.OnPlayerSettingsChanged(doc.RootElement);
+        }
+        var reloaded = store.LoadSettings();
+        Check(Math.Abs(reloaded.DefaultVolume - 0.42) < 0.001 && reloaded.DefaultMuted,
+            "Volume and mute persist atomically through CredentialStore");
+        Check(Math.Abs(reloaded.DanmakuSpeed - 1.6) < 0.001 && !reloaded.AutoPlayNext,
+            "DanmakuSpeed and AutoPlayNext persist atomically through CredentialStore");
+        Check(Math.Abs(vm.SettingsVm.DanmakuSpeed - 1.6) < 0.001 && !vm.SettingsVm.AutoPlayNext && !vm.PlayerVm.AutoPlayNext,
+            "Player changes sync back to SettingsVm and PlayerVm");
+        Check(livePushCount > 0, "Player setting changes push live sync to LivePlayerVm");
+
+        // Verify zero volume persists as 0.0 (never resets to 0.85)
+        using (var docZero = System.Text.Json.JsonDocument.Parse("{\"volume\":0,\"muted\":false}"))
+        {
+            vm.PlayerVm.OnPlayerSettingsChanged(docZero.RootElement);
+        }
+        var reloadedZero = store.LoadSettings();
+        Check(Math.Abs(reloadedZero.DefaultVolume) < 0.001 && !reloadedZero.DefaultMuted,
+            "Zero volume persists as 0.0 instead of falling back to default");
+
+        // Verify SettingsVm changes push back to PlayerVm and restore defaults cleanly
+        int playerPushCount = 0;
+        vm.PlayerVm.PlayerSettingsPushed += _ => playerPushCount++;
+        vm.SettingsVm.DanmakuSpeed = 1.2;
+        vm.SettingsVm.AutoPlayNext = true;
+        Check(playerPushCount >= 2 && vm.PlayerVm.AutoPlayNext, "SettingsVm updates propagate live to PlayerVm");
+
+        // Verify related videos payload + collection-first priority + PlayNext fallback
+        object? lastRelatedPayload = null;
+        vm.PlayerVm.RelatedVideosUpdated += p => lastRelatedPayload = p;
+        vm.PlayerVm.Detail = new VideoDetail { Aid = 10, Bvid = "BV1cur000001", Cid = 101, Title = "Current Video" };
+        vm.PlayerVm.CurrentPage = new VideoPageItem { Cid = 101, Page = 1, PartTitle = "P1" };
+        vm.PlayerVm.Pages.Clear();
+        vm.PlayerVm.CollectionTitle = "测试系列合集";
+        vm.PlayerVm.CollectionEpisodes.Clear();
+        vm.PlayerVm.CollectionEpisodes.Add(new VideoCollectionEpisode { Index = 1, Aid = 10, Cid = 101, Bvid = "BV1cur000001", Title = "合集第1集", IsCurrent = true });
+        vm.PlayerVm.CollectionEpisodes.Add(new VideoCollectionEpisode { Index = 2, Aid = 11, Cid = 102, Bvid = "BV1col000002", Title = "合集第2集" });
+        vm.PlayerVm.CollectionEpisodes.Add(new VideoCollectionEpisode { Index = 3, Aid = 12, Cid = 103, Bvid = "BV1col000003", Title = "合集第3集" });
+        vm.PlayerVm.RelatedVideos.Clear();
+        vm.PlayerVm.RelatedVideos.Add(new VideoCard { Bvid = "BV1cur000001", Title = "Same Video" });
+        vm.PlayerVm.RelatedVideos.Add(new VideoCard { Bvid = "BV1next00002", Title = "Next Related", AuthorName = "UP", DurationSeconds = 95 });
+        vm.PlayerVm.PushRelatedVideosToPlayer();
+        Check(lastRelatedPayload is not null, "PushRelatedVideosToPlayer emits relatedVideos payload");
+        var relaxedJson = new System.Text.Json.JsonSerializerOptions
+        {
+            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
+        var collectionJson = System.Text.Json.JsonSerializer.Serialize(lastRelatedPayload, relaxedJson);
+        Check(collectionJson.Contains("\"kind\":\"collection\"")
+              && collectionJson.Contains("BV1col000002")
+              && collectionJson.Contains("BV1col000003")
+              && collectionJson.Contains("合集 3/3")
+              && collectionJson.Contains("合集后续"),
+            $"Collection-first priority picks next collection episode first and shows remaining collection cards before related: {collectionJson}");
+
+        // On last collection episode, fall through to related video with clear label
+        vm.PlayerVm.Detail = new VideoDetail { Aid = 12, Bvid = "BV1col000003", Cid = 103, Title = "合集第3集" };
+        vm.PlayerVm.CurrentPage = new VideoPageItem { Cid = 103, Page = 1, PartTitle = "P1" };
+        vm.PlayerVm.PushRelatedVideosToPlayer();
+        var lastEpJson = System.Text.Json.JsonSerializer.Serialize(lastRelatedPayload, relaxedJson);
+        Check(lastEpJson.Contains("\"kind\":\"related\"") && lastEpJson.Contains("BV1next00002") && lastEpJson.Contains("合集已播完"),
+            $"Last collection episode falls through to related video: {lastEpJson}");
+
+        // Single video (no collection) falls through cleanly to related video on PlayNext
+        vm.PlayerVm.CollectionEpisodes.Clear();
+        vm.PlayerVm.Detail = new VideoDetail { Aid = 10, Bvid = "BV1cur000001", Cid = 101, Title = "Current Video" };
+        vm.PlayerVm.PushRelatedVideosToPlayer();
+        var relatedJson = System.Text.Json.JsonSerializer.Serialize(lastRelatedPayload, relaxedJson);
+        Check(relatedJson.Contains("BV1next00002") && !relatedJson.Contains("BV1cur000001") && relatedJson.Contains("\"kind\":\"related\""),
+            $"Related overlay filters current video and picks next related item: {relatedJson}");
+
+        string? openedBvid = null;
+        vm.PlayerVm.OpenVideoRequested += (bvid, _) => openedBvid = bvid;
+        vm.PlayerVm.PlayNextPageIfAvailableAsync().GetAwaiter().GetResult();
+        Check(openedBvid == "BV1next00002", "PlayNext falls back to first related video when no next page/collection exists");
+
+        // Restore clean defaults in test-data
+        using (var resetDoc = System.Text.Json.JsonDocument.Parse("{\"volume\":0.85,\"muted\":false,\"danmakuSpeed\":1.0,\"autoPlayNext\":true}"))
+        {
+            vm.PlayerVm.OnPlayerSettingsChanged(resetDoc.RootElement);
+        }
+        Console.WriteLine("PASS WPF volume/mute persistence, danmaku speed, autoplay toggle, and end-screen related payload");
     }
 
     private static void Check(bool ok, string context)

@@ -436,6 +436,12 @@ body:not(.mini,.fullscreen) #player.floating #floatBar {
   margin: 0 2px 8px;
 }
 #player .watch-section-head strong { font-size: 13px; color: var(--text) }
+#player .watch-autoplay-toggle {
+  gap: 7px; font-size: 11.8px; color: var(--secondary); flex-shrink: 0;
+}
+#player .watch-collection-right {
+  display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0;
+}
 #player .watch-collection-card {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 9px 11px; margin: 4px 0 8px; border-radius: 10px;

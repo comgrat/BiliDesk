@@ -38,6 +38,8 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     public ObservableCollection<LiveChatMessage> ChatMessages { get; } = [];
 
     public event Action<object>? LiveLoadRequested;
+    public event Action<object>? PlayerSettingsPushed;
+    public event Action? PlaybackSettingsChanged;
     public event Action<string, string, bool>? LiveDanmakuPushed;
     public event Action? ChatAppended;
     public event Action? TogglePlayRequested;
@@ -229,20 +231,33 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
                     codec = s.Codec,
                     rawUrl = s.Url
                 }).ToArray(),
-                settings = new
-                {
-                    volume = settings.DefaultVolume,
-                    playbackRate = 1.0,
-                    danmakuEnabled = settings.DanmakuEnabled,
-                    danmakuOpacity = settings.DanmakuOpacity,
-                    danmakuScale = settings.DanmakuScale,
-                    danmakuArea = settings.DanmakuAreaRatio,
-                    danmakuStroke = string.IsNullOrWhiteSpace(settings.DanmakuStroke) ? "heavy" : settings.DanmakuStroke
-                }
+                settings = BuildLiveSettingsPayload(settings)
             }
         };
 
         LiveLoadRequested?.Invoke(payload);
+    }
+
+    private static object BuildLiveSettingsPayload(AppSettings settings) => new
+    {
+        volume = Math.Round(Math.Clamp(settings.DefaultVolume, 0.0, 1.0), 2),
+        muted = settings.DefaultMuted,
+        playbackRate = 1.0,
+        danmakuEnabled = settings.DanmakuEnabled,
+        danmakuOpacity = Math.Clamp(settings.DanmakuOpacity, 0.2, 1.0),
+        danmakuScale = Math.Clamp(settings.DanmakuScale, 0.7, 1.4),
+        danmakuSpeed = Math.Round(Math.Clamp(settings.DanmakuSpeed, 0.5, 2.0), 1),
+        danmakuArea = Math.Clamp(settings.DanmakuAreaRatio, 0.2, 1.0),
+        danmakuStroke = string.IsNullOrWhiteSpace(settings.DanmakuStroke) ? "heavy" : settings.DanmakuStroke
+    };
+
+    public void PushCurrentSettingsToPlayer()
+    {
+        PlayerSettingsPushed?.Invoke(new
+        {
+            type = "updateSettings",
+            settings = BuildLiveSettingsPayload(_settingsProvider())
+        });
     }
 
     private async Task ConnectLiveDanmakuAsync(long realRoomId, bool includeHistory, CancellationToken ct)
@@ -483,13 +498,19 @@ public partial class LivePlayerViewModel : ObservableObject, IDisposable
     {
         var settings = _settingsProvider();
         bool changed = false;
-        if (root.TryGetProperty("volume", out var v) && v.ValueKind == JsonValueKind.Number) { settings.DefaultVolume = v.GetDouble(); changed = true; }
+        if (root.TryGetProperty("volume", out var v) && v.ValueKind == JsonValueKind.Number) { settings.DefaultVolume = Math.Round(Math.Clamp(v.GetDouble(), 0.0, 1.0), 2); changed = true; }
+        if (root.TryGetProperty("muted", out var mu) && mu.ValueKind is JsonValueKind.True or JsonValueKind.False) { settings.DefaultMuted = mu.GetBoolean(); changed = true; }
         if (root.TryGetProperty("danmakuEnabled", out var de) && de.ValueKind is JsonValueKind.True or JsonValueKind.False) { settings.DanmakuEnabled = de.GetBoolean(); changed = true; }
-        if (root.TryGetProperty("danmakuOpacity", out var dop) && dop.ValueKind == JsonValueKind.Number) { settings.DanmakuOpacity = dop.GetDouble(); changed = true; }
-        if (root.TryGetProperty("danmakuScale", out var ds) && ds.ValueKind == JsonValueKind.Number) { settings.DanmakuScale = ds.GetDouble(); changed = true; }
-        if (root.TryGetProperty("danmakuArea", out var da) && da.ValueKind == JsonValueKind.Number) { settings.DanmakuAreaRatio = da.GetDouble(); changed = true; }
+        if (root.TryGetProperty("danmakuOpacity", out var dop) && dop.ValueKind == JsonValueKind.Number) { settings.DanmakuOpacity = Math.Clamp(dop.GetDouble(), 0.2, 1.0); changed = true; }
+        if (root.TryGetProperty("danmakuScale", out var ds) && ds.ValueKind == JsonValueKind.Number) { settings.DanmakuScale = Math.Clamp(ds.GetDouble(), 0.7, 1.4); changed = true; }
+        if (root.TryGetProperty("danmakuSpeed", out var dspd) && dspd.ValueKind == JsonValueKind.Number) { settings.DanmakuSpeed = Math.Round(Math.Clamp(dspd.GetDouble(), 0.5, 2.0), 1); changed = true; }
+        if (root.TryGetProperty("danmakuArea", out var da) && da.ValueKind == JsonValueKind.Number) { settings.DanmakuAreaRatio = Math.Clamp(da.GetDouble(), 0.2, 1.0); changed = true; }
         if (root.TryGetProperty("danmakuStroke", out var dst) && dst.ValueKind == JsonValueKind.String) { settings.DanmakuStroke = dst.GetString() ?? "heavy"; changed = true; }
-        if (changed) _saveSettings(settings);
+        if (changed)
+        {
+            _saveSettings(settings);
+            PlaybackSettingsChanged?.Invoke();
+        }
     }
 
     public void TogglePlayPause() => TogglePlayRequested?.Invoke();

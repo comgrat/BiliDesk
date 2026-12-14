@@ -119,8 +119,29 @@ public partial class MainViewModel : ObservableObject
         PlayerVm = new PlayerViewModel(api, mediaServer, () => _settings, _store.SaveSettings, () => CurrentUser, ShowToast);
         LivePlayerVm = new LivePlayerViewModel(api, mediaServer, () => _settings, _store.SaveSettings, () => CurrentUser, ShowToast);
         UserSpaceVm = new UserSpaceViewModel(api, () => CurrentUser, ShowToast);
-        SettingsVm = new SettingsViewModel(settings, store, themeService, HomeVm.ReapplyFilters, preferredSideTab => PlayerVm.RefreshLayoutPreferences(false, preferredSideTab), ShowToast);
+        SettingsVm = new SettingsViewModel(
+            settings,
+            store,
+            themeService,
+            HomeVm.ReapplyFilters,
+            preferredSideTab => PlayerVm.RefreshLayoutPreferences(false, preferredSideTab),
+            ShowToast,
+            () =>
+            {
+                PlayerVm.SyncFromSettings();
+                LivePlayerVm.PushCurrentSettingsToPlayer();
+            });
 
+        PlayerVm.PlaybackSettingsChanged += () =>
+        {
+            SettingsVm.SyncFromSettings();
+            LivePlayerVm.PushCurrentSettingsToPlayer();
+        };
+        LivePlayerVm.PlaybackSettingsChanged += () =>
+        {
+            SettingsVm.SyncFromSettings();
+            PlayerVm.SyncFromSettings();
+        };
         PlayerVm.BangumiFollowChanged += () => BangumiVm.InvalidateMyFollowCaches();
 
         UserSpaceVm.PropertyChanged += (_, e) =>

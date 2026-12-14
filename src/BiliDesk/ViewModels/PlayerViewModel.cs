@@ -46,12 +46,14 @@ public partial class PlayerViewModel : ObservableObject
     private int _commentPage = 1;
     private bool _isLoadingComments;
     private int _threadPage = 1;
+    private bool _isSyncingSettings;
 
     [ObservableProperty] private VideoDetail? _detail;
     [ObservableProperty] private VideoPageItem? _currentPage;
     [ObservableProperty] private double _videoAspectRatio = 16.0 / 9.0;
     [ObservableProperty] private string _collectionTitle = string.Empty;
     [ObservableProperty] private int _totalDanmakuCount;
+    [ObservableProperty] private bool _autoPlayNext = true;
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _isSidePanelOpen = true;
@@ -106,6 +108,10 @@ public partial class PlayerViewModel : ObservableObject
         : $"回复 @{ActiveThreadRoot?.AuthorName ?? "楼主"}...";
 
     public event Action<object>? PlayerLoadRequested;
+    public event Action<object>? PlayerSettingsPushed;
+    public event Action<object>? RelatedVideosUpdated;
+    public event Action<string, long?>? OpenVideoRequested;
+    public event Action? PlaybackSettingsChanged;
     public event Action<object>? DanmakuUpdated;
     public event Action<string, string>? LocalDanmakuAppended;
     public event Action<double>? SeekRequested;
@@ -203,6 +209,16 @@ public partial class PlayerViewModel : ObservableObject
     public double RecommendedBottomMinHeight => HasBottomFeedModules
         ? 236
         : (IsDescriptionInBottom ? 176 : 112);
+
+    partial void OnAutoPlayNextChanged(bool value)
+    {
+        if (_isSyncingSettings) return;
+        var settings = _settingsProvider();
+        settings.AutoPlayNext = value;
+        _saveSettings(settings);
+        PushCurrentSettingsToPlayer();
+        PlaybackSettingsChanged?.Invoke();
+    }
 
     partial void OnIsDescriptionExpandedChanged(bool value) => OnPropertyChanged(nameof(DescriptionToggleLabel));
     partial void OnIsSidePanelOpenChanged(bool value)
@@ -412,6 +428,7 @@ public partial class PlayerViewModel : ObservableObject
         _saveSettings = saveSettings;
         _userProvider = userProvider;
         _notify = notify;
+        _autoPlayNext = settingsProvider().AutoPlayNext;
         RefreshLayoutPreferences();
     }
 
@@ -454,6 +471,7 @@ public partial class PlayerViewModel : ObservableObject
             foreach (var p in detail.Pages) Pages.Add(p);
 
             CollectionEpisodes.Clear();
+            RelatedVideos.Clear();
             CollectionTitle = detail.Collection?.Title ?? string.Empty;
             if (detail.Collection is not null)
             {
@@ -461,9 +479,6 @@ public partial class PlayerViewModel : ObservableObject
                 {
                     foreach (var ep in sec.Episodes)
                     {
-                        ep.IsCurrent = (!string.IsNullOrWhiteSpace(ep.Bvid)
-                                        && string.Equals(ep.Bvid, detail.Bvid, StringComparison.OrdinalIgnoreCase))
-                                       || (ep.Aid > 0 && ep.Aid == detail.Aid);
                         CollectionEpisodes.Add(ep);
                     }
                 }
@@ -489,6 +504,8 @@ public partial class PlayerViewModel : ObservableObject
                 DimensionWidth = detail.DimensionWidth,
                 DimensionHeight = detail.DimensionHeight
             };
+
+            SyncCollectionCurrentFlags();
 
             ApplyInitialAspectRatio(detail, CurrentPage);
             TotalDanmakuCount = 0;
@@ -629,6 +646,7 @@ public partial class PlayerViewModel : ObservableObject
             Pages.Clear();
             foreach (var p in pageItems) Pages.Add(p);
             CollectionEpisodes.Clear();
+            RelatedVideos.Clear();
             CollectionTitle = string.Empty;
             OnPropertyChanged(nameof(HasMultiplePages));
             OnPropertyChanged(nameof(HasCollection));
@@ -750,6 +768,7 @@ public partial class PlayerViewModel : ObservableObject
     {
         if (page is null || Detail is null || (page.Cid == CurrentPage?.Cid && page.EpId == CurrentPage?.EpId)) return;
         CurrentPage = page;
+        SyncCollectionCurrentFlags();
         ApplyInitialAspectRatio(Detail, page);
 
         if (Detail.IsBangumi)
@@ -804,11 +823,74 @@ public partial class PlayerViewModel : ObservableObject
         await LoadVideoAsync(targetId, episode.Cid > 0 ? episode.Cid : null);
     }
 
+    private int FindCurrentPageIndex()
+    {
+        if (CurrentPage is null || Pages.Count == 0) return -1;
+        for (int i = 0; i < Pages.Count; i++)
+        {
+            var p = Pages[i];
+            if (ReferenceEquals(p, CurrentPage) || (p.Cid == CurrentPage.Cid && p.EpId == CurrentPage.EpId))
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private int FindCurrentCollectionEpisodeIndex()
+    {
+        if (!HasCollection || Detail is null) return -1;
+        var curCid = CurrentPage?.Cid ?? Detail.Cid;
+
+        // Pass 1: exact match on both video identity (bvid/aid) and cid (for multi-P episodes listed inside ugc_season)
+        if (curCid > 0)
+        {
+            for (int i = 0; i < CollectionEpisodes.Count; i++)
+            {
+                var ep = CollectionEpisodes[i];
+                bool sameVideo = (!string.IsNullOrWhiteSpace(ep.Bvid) && string.Equals(ep.Bvid, Detail.Bvid, StringComparison.OrdinalIgnoreCase))
+                                 || (ep.Aid > 0 && ep.Aid == Detail.Aid);
+                if (sameVideo && ep.Cid > 0 && ep.Cid == curCid)
+                {
+                    return i;
+                }
+            }
+        }
+
+        // Pass 2: match by bvid or aid
+        for (int i = 0; i < CollectionEpisodes.Count; i++)
+        {
+            var ep = CollectionEpisodes[i];
+            if ((!string.IsNullOrWhiteSpace(ep.Bvid) && string.Equals(ep.Bvid, Detail.Bvid, StringComparison.OrdinalIgnoreCase))
+                || (ep.Aid > 0 && ep.Aid == Detail.Aid))
+            {
+                return i;
+            }
+        }
+
+        // Pass 3: fallback to pre-marked IsCurrent
+        for (int i = 0; i < CollectionEpisodes.Count; i++)
+        {
+            if (CollectionEpisodes[i].IsCurrent) return i;
+        }
+        return -1;
+    }
+
+    private void SyncCollectionCurrentFlags()
+    {
+        var curIdx = FindCurrentCollectionEpisodeIndex();
+        for (int i = 0; i < CollectionEpisodes.Count; i++)
+        {
+            CollectionEpisodes[i].IsCurrent = i == curIdx;
+        }
+    }
+
     public async Task PlayNextPageIfAvailableAsync()
     {
-        if (CurrentPage is not null && Pages.Count > 1)
+        // Priority 1: Next P / Bangumi episode within the current video/season
+        if (Pages.Count > 1)
         {
-            var idx = Pages.IndexOf(CurrentPage);
+            var idx = FindCurrentPageIndex();
             if (idx >= 0 && idx + 1 < Pages.Count)
             {
                 await SelectPageAsync(Pages[idx + 1]);
@@ -816,23 +898,211 @@ public partial class PlayerViewModel : ObservableObject
             }
         }
 
+        // Priority 2: Next episode inside the current UGC collection (合集内连播优先)
         if (HasCollection && Detail is not null)
         {
-            var epIdx = -1;
-            for (int i = 0; i < CollectionEpisodes.Count; i++)
-            {
-                var ep = CollectionEpisodes[i];
-                if (ep.IsCurrent || (!string.IsNullOrWhiteSpace(ep.Bvid) && string.Equals(ep.Bvid, Detail.Bvid, StringComparison.OrdinalIgnoreCase)))
-                {
-                    epIdx = i;
-                    break;
-                }
-            }
+            var epIdx = FindCurrentCollectionEpisodeIndex();
             if (epIdx >= 0 && epIdx + 1 < CollectionEpisodes.Count)
             {
                 await SelectCollectionEpisodeAsync(CollectionEpisodes[epIdx + 1]);
+                return;
             }
         }
+
+        // Priority 3: First related video only after multi-P & collection finish
+        var nextRelated = RelatedVideos.FirstOrDefault(v =>
+            !string.IsNullOrWhiteSpace(v.Bvid)
+            && !string.Equals(v.Bvid, Detail?.Bvid, StringComparison.OrdinalIgnoreCase));
+        if (nextRelated is not null)
+        {
+            OpenVideoRequested?.Invoke(nextRelated.Bvid, nextRelated.Cid > 0 ? nextRelated.Cid : null);
+        }
+    }
+
+    private static object BuildPlayerSettingsPayload(AppSettings settings) => new
+    {
+        volume = Math.Round(Math.Clamp(settings.DefaultVolume, 0.0, 1.0), 2),
+        muted = settings.DefaultMuted,
+        playbackRate = Math.Clamp(settings.DefaultPlaybackRate, 0.5, 2.0),
+        danmakuEnabled = settings.DanmakuEnabled,
+        danmakuOpacity = Math.Clamp(settings.DanmakuOpacity, 0.2, 1.0),
+        danmakuScale = Math.Clamp(settings.DanmakuScale, 0.7, 1.4),
+        danmakuSpeed = Math.Round(Math.Clamp(settings.DanmakuSpeed, 0.5, 2.0), 1),
+        danmakuArea = Math.Clamp(settings.DanmakuAreaRatio, 0.2, 1.0),
+        danmakuStroke = string.IsNullOrWhiteSpace(settings.DanmakuStroke) ? "heavy" : settings.DanmakuStroke,
+        autoPlayNext = settings.AutoPlayNext
+    };
+
+    public void PushCurrentSettingsToPlayer()
+    {
+        var settings = _settingsProvider();
+        PlayerSettingsPushed?.Invoke(new
+        {
+            type = "updateSettings",
+            settings = BuildPlayerSettingsPayload(settings)
+        });
+    }
+
+    public void SyncFromSettings()
+    {
+        var settings = _settingsProvider();
+        _isSyncingSettings = true;
+        try
+        {
+            AutoPlayNext = settings.AutoPlayNext;
+        }
+        finally
+        {
+            _isSyncingSettings = false;
+        }
+        PushCurrentSettingsToPlayer();
+    }
+
+    public void PushRelatedVideosToPlayer()
+    {
+        var currentBvid = Detail?.Bvid;
+        var pageIdx = FindCurrentPageIndex();
+        var epIdx = FindCurrentCollectionEpisodeIndex();
+
+        var relatedPool = RelatedVideos
+            .Where(v => !string.IsNullOrWhiteSpace(v.Bvid)
+                        && !string.Equals(v.Bvid, currentBvid, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        object? nextItem = null;
+        string? nextKind = null;
+        string? nextBvid = null;
+
+        // Priority 1: Next P / Bangumi episode
+        if (Pages.Count > 1 && pageIdx >= 0 && pageIdx + 1 < Pages.Count)
+        {
+            var nextPage = Pages[pageIdx + 1];
+            nextKind = "page";
+            nextBvid = nextPage.Bvid;
+            nextItem = new
+            {
+                kind = "page",
+                badge = Detail?.IsBangumi == true
+                    ? $"下一集 ({pageIdx + 2}/{Pages.Count})"
+                    : $"下一P (P{pageIdx + 2}/{Pages.Count})",
+                title = nextPage.DisplayTitle,
+                subtitle = Detail?.Title ?? string.Empty,
+                coverUrl = string.IsNullOrEmpty(Detail?.CoverUrl) ? null : _mediaServer.BuildProxyUrl(Detail.CoverUrl),
+                durationText = nextPage.DurationText,
+                bvid = nextPage.Bvid,
+                cid = nextPage.Cid
+            };
+        }
+
+        // Priority 2: Next episode inside the current UGC collection (合集内连播优先)
+        if (nextItem is null && HasCollection && Detail is not null && epIdx >= 0 && epIdx + 1 < CollectionEpisodes.Count)
+        {
+            var nextEp = CollectionEpisodes[epIdx + 1];
+            var cover = !string.IsNullOrEmpty(nextEp.CoverUrl) ? nextEp.CoverUrl : Detail.CoverUrl;
+            nextKind = "collection";
+            nextBvid = nextEp.Bvid;
+            nextItem = new
+            {
+                kind = "collection",
+                badge = $"合集下一集 ({epIdx + 2}/{CollectionEpisodes.Count})",
+                title = nextEp.DisplayTitle,
+                subtitle = string.IsNullOrWhiteSpace(CollectionTitle) ? "视频合集" : CollectionTitle,
+                coverUrl = string.IsNullOrEmpty(cover) ? null : _mediaServer.BuildProxyUrl(cover),
+                durationText = nextEp.DurationText,
+                bvid = nextEp.Bvid,
+                cid = nextEp.Cid
+            };
+        }
+
+        // Priority 3: First related video only after multi-P & collection finish
+        bool collectionFinished = HasCollection && epIdx >= 0 && epIdx == CollectionEpisodes.Count - 1;
+        if (nextItem is null && relatedPool.Count > 0)
+        {
+            var first = relatedPool[0];
+            nextKind = "related";
+            nextBvid = first.Bvid;
+            nextItem = new
+            {
+                kind = "related",
+                badge = collectionFinished ? "合集已播完 · 相关推荐" : "即将播放 · 相关推荐",
+                title = first.Title,
+                subtitle = string.IsNullOrWhiteSpace(first.ViewCountText)
+                    ? first.AuthorName
+                    : $"{first.AuthorName} · {first.ViewCountText} 播放",
+                coverUrl = string.IsNullOrEmpty(first.CoverUrl) ? null : _mediaServer.BuildProxyUrl(first.CoverUrl),
+                durationText = first.DurationText,
+                bvid = first.Bvid,
+                cid = first.Cid
+            };
+        }
+
+        // Build end-screen cards: prioritize remaining collection episodes before related recommendations
+        var cards = new List<object>();
+        var seenBvids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(currentBvid)) seenBvids.Add(currentBvid);
+
+        int collectionCardCount = 0;
+        if (HasCollection && Detail is not null && epIdx >= 0)
+        {
+            // Skip epIdx + 1 if it is already featured in the top nextItem banner
+            int startEp = nextKind == "collection" ? epIdx + 2 : epIdx + 1;
+            for (int i = startEp; i < CollectionEpisodes.Count && cards.Count < 6; i++)
+            {
+                var ep = CollectionEpisodes[i];
+                var targetId = !string.IsNullOrWhiteSpace(ep.Bvid) ? ep.Bvid : (ep.Aid > 0 ? $"av{ep.Aid}" : string.Empty);
+                if (string.IsNullOrWhiteSpace(targetId)) continue;
+                seenBvids.Add(targetId);
+                var cover = !string.IsNullOrEmpty(ep.CoverUrl) ? ep.CoverUrl : Detail.CoverUrl;
+                cards.Add(new
+                {
+                    bvid = targetId,
+                    cid = ep.Cid,
+                    badge = $"合集 {i + 1}/{CollectionEpisodes.Count}",
+                    title = ep.DisplayTitle,
+                    authorName = string.IsNullOrWhiteSpace(CollectionTitle) ? "视频合集" : CollectionTitle,
+                    coverUrl = string.IsNullOrEmpty(cover) ? null : _mediaServer.BuildProxyUrl(cover),
+                    durationText = ep.DurationText,
+                    viewCountText = string.Empty
+                });
+                collectionCardCount++;
+            }
+        }
+
+        int relatedCardCount = 0;
+        bool skipNextRelated = nextKind == "related" && relatedPool.Count > 6 && !string.IsNullOrWhiteSpace(nextBvid);
+        foreach (var v in relatedPool)
+        {
+            if (cards.Count >= 6) break;
+            if (skipNextRelated && string.Equals(v.Bvid, nextBvid, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!seenBvids.Add(v.Bvid)) continue;
+            cards.Add(new
+            {
+                bvid = v.Bvid,
+                cid = v.Cid,
+                badge = string.Empty,
+                title = v.Title,
+                authorName = v.AuthorName,
+                coverUrl = string.IsNullOrEmpty(v.CoverUrl) ? null : _mediaServer.BuildProxyUrl(v.CoverUrl),
+                durationText = v.DurationText,
+                viewCountText = v.ViewCountText
+            });
+            relatedCardCount++;
+        }
+
+        string sectionTitle = (collectionCardCount > 0, relatedCardCount > 0) switch
+        {
+            (true, false) => string.IsNullOrWhiteSpace(CollectionTitle) ? "合集后续内容" : $"合集后续 · {CollectionTitle}",
+            (true, true) => "合集后续 · 相关推荐",
+            _ => collectionFinished ? "合集已播完 · 相关推荐" : "接下来看什么 · 相关推荐"
+        };
+
+        RelatedVideosUpdated?.Invoke(new
+        {
+            type = "relatedVideos",
+            sectionTitle,
+            items = cards.ToArray(),
+            nextItem
+        });
     }
 
     private async Task LoadStreamForCurrentPageAsync(
@@ -903,20 +1173,12 @@ public partial class PlayerViewModel : ObservableObject
                 fallbackMp4Url = string.IsNullOrEmpty(playInfo.FallbackMp4Url)
                     ? null
                     : _mediaServer.BuildProxyUrl(playInfo.FallbackMp4Url),
-                settings = new
-                {
-                    volume = settings.DefaultVolume,
-                    playbackRate = settings.DefaultPlaybackRate,
-                    danmakuEnabled = settings.DanmakuEnabled,
-                    danmakuOpacity = settings.DanmakuOpacity,
-                    danmakuScale = settings.DanmakuScale,
-                    danmakuArea = settings.DanmakuAreaRatio,
-                    danmakuStroke = string.IsNullOrWhiteSpace(settings.DanmakuStroke) ? "heavy" : settings.DanmakuStroke
-                }
+                settings = BuildPlayerSettingsPayload(settings)
             }
         };
 
         PlayerLoadRequested?.Invoke(payload);
+        PushRelatedVideosToPlayer();
 
         if (reloadDanmaku)
         {
@@ -1354,6 +1616,7 @@ public partial class PlayerViewModel : ObservableObject
             {
                 RelatedVideos.Clear();
                 foreach (var v in items.Take(20)) RelatedVideos.Add(v);
+                PushRelatedVideosToPlayer();
             });
         }
         catch
@@ -1369,12 +1632,17 @@ public partial class PlayerViewModel : ObservableObject
 
         if (root.TryGetProperty("volume", out var v) && v.ValueKind == JsonValueKind.Number)
         {
-            settings.DefaultVolume = v.GetDouble();
+            settings.DefaultVolume = Math.Round(Math.Clamp(v.GetDouble(), 0.0, 1.0), 2);
+            changed = true;
+        }
+        if (root.TryGetProperty("muted", out var mu) && mu.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            settings.DefaultMuted = mu.GetBoolean();
             changed = true;
         }
         if (root.TryGetProperty("playbackRate", out var r) && r.ValueKind == JsonValueKind.Number)
         {
-            settings.DefaultPlaybackRate = r.GetDouble();
+            settings.DefaultPlaybackRate = Math.Clamp(r.GetDouble(), 0.5, 2.0);
             changed = true;
         }
         if (root.TryGetProperty("danmakuEnabled", out var de) && de.ValueKind is JsonValueKind.True or JsonValueKind.False)
@@ -1384,17 +1652,22 @@ public partial class PlayerViewModel : ObservableObject
         }
         if (root.TryGetProperty("danmakuOpacity", out var dop) && dop.ValueKind == JsonValueKind.Number)
         {
-            settings.DanmakuOpacity = dop.GetDouble();
+            settings.DanmakuOpacity = Math.Clamp(dop.GetDouble(), 0.2, 1.0);
             changed = true;
         }
         if (root.TryGetProperty("danmakuScale", out var ds) && ds.ValueKind == JsonValueKind.Number)
         {
-            settings.DanmakuScale = ds.GetDouble();
+            settings.DanmakuScale = Math.Clamp(ds.GetDouble(), 0.7, 1.4);
+            changed = true;
+        }
+        if (root.TryGetProperty("danmakuSpeed", out var dspd) && dspd.ValueKind == JsonValueKind.Number)
+        {
+            settings.DanmakuSpeed = Math.Round(Math.Clamp(dspd.GetDouble(), 0.5, 2.0), 1);
             changed = true;
         }
         if (root.TryGetProperty("danmakuArea", out var da) && da.ValueKind == JsonValueKind.Number)
         {
-            settings.DanmakuAreaRatio = da.GetDouble();
+            settings.DanmakuAreaRatio = Math.Clamp(da.GetDouble(), 0.2, 1.0);
             changed = true;
         }
         if (root.TryGetProperty("danmakuStroke", out var dst) && dst.ValueKind == JsonValueKind.String)
@@ -1402,8 +1675,27 @@ public partial class PlayerViewModel : ObservableObject
             settings.DanmakuStroke = dst.GetString() ?? "heavy";
             changed = true;
         }
+        if (root.TryGetProperty("autoPlayNext", out var ap) && ap.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            var nextAuto = ap.GetBoolean();
+            settings.AutoPlayNext = nextAuto;
+            _isSyncingSettings = true;
+            try
+            {
+                AutoPlayNext = nextAuto;
+            }
+            finally
+            {
+                _isSyncingSettings = false;
+            }
+            changed = true;
+        }
 
-        if (changed) _saveSettings(settings);
+        if (changed)
+        {
+            _saveSettings(settings);
+            PlaybackSettingsChanged?.Invoke();
+        }
     }
 
     public async Task ReportHeartbeatAsync(int playedSeconds)

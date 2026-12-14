@@ -9,6 +9,25 @@
   const loadingOverlay = document.getElementById("loadingOverlay");
   const loadingText = document.getElementById("loadingText");
   const osdToast = document.getElementById("osdToast");
+  const endOverlay = document.getElementById("endOverlay");
+  const endStatusText = document.getElementById("endStatusText");
+  const btnEndReplay = document.getElementById("btnEndReplay");
+  const endAutoPlayToggle = document.getElementById("endAutoPlayToggle");
+  const btnEndClose = document.getElementById("btnEndClose");
+  const endNextCard = document.getElementById("endNextCard");
+  const endNextCover = document.getElementById("endNextCover");
+  const endNextDuration = document.getElementById("endNextDuration");
+  const endNextBadge = document.getElementById("endNextBadge");
+  const endCountdownLabel = document.getElementById("endCountdownLabel");
+  const endNextTitle = document.getElementById("endNextTitle");
+  const endNextSub = document.getElementById("endNextSub");
+  const endCountdownTrack = document.getElementById("endCountdownTrack");
+  const endCountdownFill = document.getElementById("endCountdownFill");
+  const btnEndPlayNow = document.getElementById("btnEndPlayNow");
+  const btnEndCancelAuto = document.getElementById("btnEndCancelAuto");
+  const endRelatedSection = document.getElementById("endRelatedSection");
+  const endSectionTitle = document.getElementById("endSectionTitle");
+  const endRelatedGrid = document.getElementById("endRelatedGrid");
   const audioOnlyOverlay = document.getElementById("audioOnlyOverlay");
   const audioCover = document.getElementById("audioCover");
   const audioTitle = document.getElementById("audioTitle");
@@ -42,10 +61,13 @@
   const dmOpacityVal = document.getElementById("dmOpacityVal");
   const dmScale = document.getElementById("dmScale");
   const dmScaleVal = document.getElementById("dmScaleVal");
+  const dmSpeed = document.getElementById("dmSpeed");
+  const dmSpeedVal = document.getElementById("dmSpeedVal");
   const dmStroke = document.getElementById("dmStroke");
   const dmArea = document.getElementById("dmArea");
 
   const btnAudioOnly = document.getElementById("btnAudioOnly");
+  const btnAutoPlay = document.getElementById("btnAutoPlay");
   const btnSpeed = document.getElementById("btnSpeed");
   const speedMenu = document.getElementById("speedMenu");
   const btnQuality = document.getElementById("btnQuality");
@@ -72,6 +94,18 @@
   let isFullscreenMode = false;
   let audioOnlyMode = false;
   let isLiveMode = false;
+  let autoPlayNext = true;
+  let lastNonZeroVolume = 0.85;
+  let relatedItems = [];
+  let nextUpItem = null;
+  let endSectionHeading = "接下来看什么 · 相关推荐";
+  let endOverlayVisible = false;
+  let endCountdownCancelledByUser = false;
+  let endCountdownTimer = null;
+  let endCountdownDeadlineMs = 0;
+  let endCountdownTotalMs = 0;
+  let pendingSettingsPatch = null;
+  let settingsPersistTimer = null;
   let activeDashController = null;
   let activeLiveController = null;
   let loadGeneration = 0;
@@ -115,9 +149,9 @@
     stage.classList.add("show-hud");
     stage.classList.remove("hide-cursor");
     clearTimeout(hudTimer);
-    if (!video.paused) {
+    if (!video.paused && !endOverlayVisible) {
       hudTimer = setTimeout(() => {
-        if (!isAnyMenuOpen() && !isHoveringHud && !isDraggingSeek && !isAdjustingVolume) {
+        if (!isAnyMenuOpen() && !isHoveringHud && !isDraggingSeek && !isAdjustingVolume && !endOverlayVisible) {
           stage.classList.remove("show-hud");
           stage.classList.add("hide-cursor");
         }
@@ -1298,6 +1332,7 @@
     enabled: true,
     opacity: 0.85,
     scale: 1.0,
+    speedScale: 1.0,
     areaRatio: 0.65,
     strokeMode: "heavy", // heavy | standard | shadow
     items: [],
@@ -1578,7 +1613,9 @@
       }
 
       // Scrolling danmaku: find all active items that would horizontally collide or be caught up
-      const speed = (w + textWidth) / 8.5; // pixels/sec
+      const baseSpeed = (w + textWidth) / 8.5; // pixels/sec at 1.0x speed
+      const speedScale = clamp(this.speedScale || 1.0, 0.5, 2.0);
+      const speed = baseSpeed * speedScale;
       const spawnX = w + 10;
       const blocked = [];
       for (const d of this.activeScroll) {
@@ -1586,8 +1623,9 @@
         const tailX = d.x + d.width + horizGap;
         let horizConflict = tailX > w;
         if (!horizConflict) {
-          const timePrevExit = (d.x + d.width + horizGap) / d.speed;
-          const timeNewReachLeft = spawnX / speed;
+          const prevSpeed = Math.max(1, (d.baseSpeed || d.speed) * speedScale);
+          const timePrevExit = (d.x + d.width + horizGap) / prevSpeed;
+          const timeNewReachLeft = spawnX / Math.max(1, speed);
           if (timeNewReachLeft < timePrevExit) {
             horizConflict = true;
           }
@@ -1615,6 +1653,7 @@
         width: textWidth,
         x: spawnX,
         y,
+        baseSpeed,
         speed,
         isSelf: Boolean(item.self)
       };
@@ -1681,9 +1720,10 @@
       if (this.viewW <= 0 || this.viewH <= 0) this.resize();
       ctx.clearRect(0, 0, this.viewW, this.viewH);
 
+      const speedScale = clamp(this.speedScale || 1.0, 0.5, 2.0);
       for (let i = this.activeScroll.length - 1; i >= 0; i--) {
         const d = this.activeScroll[i];
-        if (playing) d.x -= d.speed * dt * (video.playbackRate || 1);
+        if (playing) d.x -= (d.baseSpeed || d.speed) * speedScale * dt * (video.playbackRate || 1);
         if (d.x + d.width < -16) {
           this.activeScroll.splice(i, 1);
           continue;
@@ -1764,6 +1804,439 @@
     lastReportedVideoH = 0;
   }
 
+  function flushSettingsPersist() {
+    clearTimeout(settingsPersistTimer);
+    settingsPersistTimer = null;
+    if (!pendingSettingsPatch) return;
+    const patch = pendingSettingsPatch;
+    pendingSettingsPatch = null;
+    postToHost("settingsChanged", patch);
+  }
+
+  function queueSettingsPersist(patch, immediate = false) {
+    if (!patch || typeof patch !== "object") return;
+    pendingSettingsPatch = Object.assign(pendingSettingsPatch || {}, patch);
+    if (immediate) {
+      flushSettingsPersist();
+      return;
+    }
+    clearTimeout(settingsPersistTimer);
+    settingsPersistTimer = setTimeout(flushSettingsPersist, 100);
+  }
+
+  window.addEventListener("pagehide", flushSettingsPersist);
+  window.addEventListener("beforeunload", flushSettingsPersist);
+
+  function syncSpeedMenuActive(rate) {
+    const label = `${Number(rate).toFixed(rate % 1 === 0 ? 1 : 2)}x`;
+    btnSpeed.textContent = label;
+    speedMenu.querySelectorAll(".menu-item").forEach((m) => {
+      const r = parseFloat(m.dataset.rate);
+      m.classList.toggle("active", Math.abs(r - rate) < 0.01);
+    });
+  }
+
+  function syncAutoPlayUI() {
+    if (btnAutoPlay) {
+      btnAutoPlay.classList.toggle("active", autoPlayNext);
+      btnAutoPlay.setAttribute("aria-checked", String(autoPlayNext));
+      btnAutoPlay.title = autoPlayNext
+        ? "自动连播：开（优先分P / 合集，再连播相关推荐）"
+        : "自动连播：关（点击开启）";
+    }
+    if (endAutoPlayToggle) {
+      endAutoPlayToggle.checked = autoPlayNext;
+    }
+  }
+
+  function setAutoPlayNext(enabled, { persist = true, showToast = false } = {}) {
+    autoPlayNext = Boolean(enabled);
+    try { localStorage.setItem("bilidesk_autoplay", autoPlayNext ? "1" : "0"); } catch {}
+    syncAutoPlayUI();
+    if (persist) {
+      queueSettingsPersist({ autoPlayNext }, true);
+    }
+    if (showToast) {
+      showOsd(autoPlayNext ? "自动连播：开" : "自动连播：关");
+    }
+    if (endOverlayVisible) {
+      if (autoPlayNext && nextUpItem) {
+        endCountdownCancelledByUser = false;
+        startEndCountdown();
+      } else {
+        cancelEndCountdown(true);
+      }
+    }
+  }
+
+  function applyUserVolume(nextVol, nextMuted, { showToast = true, immediate = false } = {}) {
+    const v = Math.round(clamp(Number.isFinite(nextVol) ? nextVol : 0.85, 0, 1) * 100) / 100;
+    const m = Boolean(nextMuted);
+    if (v > 0) lastNonZeroVolume = v;
+    video.volume = v;
+    video.muted = m;
+    volumeSlider.value = String(v);
+    volumeSlider.title = m || v === 0 ? "已静音" : `音量 ${Math.round(v * 100)}%`;
+    syncMuteState();
+    try {
+      localStorage.setItem("bilidesk_volume", String(v));
+      localStorage.setItem("bilidesk_muted", m ? "1" : "0");
+    } catch {}
+    if (showToast) {
+      showOsd(m ? "已静音" : `音量 ${Math.round(v * 100)}%`);
+    }
+    wakeHud();
+    queueSettingsPersist({ volume: v, muted: m }, immediate);
+  }
+
+  function toggleMute(showToast = true) {
+    if (video.muted || video.volume === 0) {
+      const restored = video.volume > 0 ? video.volume : (lastNonZeroVolume > 0 ? lastNonZeroVolume : 0.85);
+      applyUserVolume(restored, false, { showToast, immediate: true });
+    } else {
+      applyUserVolume(video.volume, true, { showToast, immediate: true });
+    }
+  }
+
+  function applySettings(s, isInitialLoad = false) {
+    if (!s || typeof s !== "object") return;
+
+    if (typeof s.volume === "number" && Number.isFinite(s.volume)) {
+      const v = Math.round(clamp(s.volume, 0, 1) * 100) / 100;
+      if (v > 0) lastNonZeroVolume = v;
+      video.volume = v;
+      volumeSlider.value = String(v);
+      try { localStorage.setItem("bilidesk_volume", String(v)); } catch {}
+    } else if (isInitialLoad) {
+      const savedVol = parseFloat(localStorage.getItem("bilidesk_volume"));
+      const v = Number.isFinite(savedVol) ? Math.round(clamp(savedVol, 0, 1) * 100) / 100 : 0.85;
+      if (v > 0) lastNonZeroVolume = v;
+      video.volume = v;
+      volumeSlider.value = String(v);
+    }
+
+    if (typeof s.muted === "boolean") {
+      video.muted = s.muted;
+      try { localStorage.setItem("bilidesk_muted", s.muted ? "1" : "0"); } catch {}
+    } else if (isInitialLoad) {
+      video.muted = localStorage.getItem("bilidesk_muted") === "1";
+    }
+    volumeSlider.title = video.muted || video.volume === 0 ? "已静音" : `音量 ${Math.round(video.volume * 100)}%`;
+    syncMuteState();
+
+    if (isLiveMode) {
+      video.defaultPlaybackRate = 1.0;
+      video.playbackRate = 1.0;
+      syncSpeedMenuActive(1.0);
+    } else if (typeof s.playbackRate === "number" && Number.isFinite(s.playbackRate)) {
+      const rate = clamp(s.playbackRate, 0.5, 2.0);
+      video.defaultPlaybackRate = rate;
+      video.playbackRate = rate;
+      syncSpeedMenuActive(rate);
+    } else if (isInitialLoad) {
+      video.defaultPlaybackRate = 1.0;
+      video.playbackRate = 1.0;
+      syncSpeedMenuActive(1.0);
+    }
+
+    let needRebuild = false;
+    if (typeof s.danmakuEnabled === "boolean") {
+      dmEngine.enabled = s.danmakuEnabled;
+      btnDanmaku.classList.toggle("active", dmEngine.enabled);
+      dmEnabled.checked = dmEngine.enabled;
+      if (!dmEngine.enabled) dmEngine.clearCanvas();
+      else dmEngine.needsStaticRedraw = true;
+    } else if (isInitialLoad) {
+      dmEngine.enabled = true;
+      btnDanmaku.classList.toggle("active", true);
+      dmEnabled.checked = true;
+    }
+
+    if (typeof s.danmakuOpacity === "number" && Number.isFinite(s.danmakuOpacity)) {
+      dmEngine.opacity = clamp(s.danmakuOpacity, 0.2, 1.0);
+      dmEngine.syncOpacity();
+      dmOpacity.value = String(dmEngine.opacity);
+      if (dmOpacityVal) dmOpacityVal.textContent = `${Math.round(dmEngine.opacity * 100)}%`;
+    }
+
+    if (typeof s.danmakuScale === "number" && Number.isFinite(s.danmakuScale)) {
+      const nextScale = clamp(s.danmakuScale, 0.7, 1.4);
+      if (Math.abs(dmEngine.scale - nextScale) > 0.001) needRebuild = true;
+      dmEngine.scale = nextScale;
+      dmScale.value = String(dmEngine.scale);
+      if (dmScaleVal) dmScaleVal.textContent = `${Number(dmEngine.scale).toFixed(1)}x`;
+    }
+
+    if (typeof s.danmakuSpeed === "number" && Number.isFinite(s.danmakuSpeed)) {
+      dmEngine.speedScale = Math.round(clamp(s.danmakuSpeed, 0.5, 2.0) * 10) / 10;
+      if (dmSpeed) dmSpeed.value = String(dmEngine.speedScale);
+      if (dmSpeedVal) dmSpeedVal.textContent = `${dmEngine.speedScale.toFixed(1)}x`;
+    } else if (isInitialLoad) {
+      const savedSpeed = parseFloat(localStorage.getItem("bilidesk_dm_speed"));
+      dmEngine.speedScale = Number.isFinite(savedSpeed) ? Math.round(clamp(savedSpeed, 0.5, 2.0) * 10) / 10 : 1.0;
+      if (dmSpeed) dmSpeed.value = String(dmEngine.speedScale);
+      if (dmSpeedVal) dmSpeedVal.textContent = `${dmEngine.speedScale.toFixed(1)}x`;
+    }
+
+    if (typeof s.danmakuArea === "number" && Number.isFinite(s.danmakuArea)) {
+      dmEngine.areaRatio = clamp(s.danmakuArea, 0.2, 1.0);
+      dmArea.value = String(dmEngine.areaRatio);
+    }
+
+    if (typeof s.danmakuStroke === "string" && s.danmakuStroke) {
+      if (dmEngine.strokeMode !== s.danmakuStroke) needRebuild = true;
+      dmEngine.strokeMode = s.danmakuStroke;
+      if (dmStroke) dmStroke.value = dmEngine.strokeMode;
+    } else if (isInitialLoad) {
+      dmEngine.strokeMode = localStorage.getItem("bilidesk_dm_stroke") || "heavy";
+      if (dmStroke) dmStroke.value = dmEngine.strokeMode;
+      needRebuild = true;
+    }
+
+    if (needRebuild) {
+      dmEngine.rebuildSprites();
+    }
+
+    if (typeof s.autoPlayNext === "boolean") {
+      autoPlayNext = s.autoPlayNext;
+      try { localStorage.setItem("bilidesk_autoplay", autoPlayNext ? "1" : "0"); } catch {}
+      syncAutoPlayUI();
+      if (endOverlayVisible) {
+        if (autoPlayNext && nextUpItem && !endCountdownCancelledByUser && !endCountdownTimer) {
+          startEndCountdown();
+        } else if (!autoPlayNext) {
+          cancelEndCountdown(true);
+        }
+      }
+    } else if (isInitialLoad) {
+      const savedAuto = localStorage.getItem("bilidesk_autoplay");
+      autoPlayNext = savedAuto === null ? true : savedAuto === "1";
+      syncAutoPlayUI();
+    }
+  }
+
+  // Post-playback End Screen & Related Videos Overlay
+  function cancelEndCountdown(updateUi = true) {
+    clearInterval(endCountdownTimer);
+    endCountdownTimer = null;
+    endCountdownDeadlineMs = 0;
+    endCountdownTotalMs = 0;
+    if (updateUi) {
+      if (endCountdownLabel) endCountdownLabel.textContent = "";
+      if (endCountdownTrack) endCountdownTrack.classList.add("hidden");
+      if (btnEndCancelAuto) btnEndCancelAuto.classList.add("hidden");
+      if (endStatusText) {
+        endStatusText.textContent = nextUpItem
+          ? (autoPlayNext ? "自动连播已暂停，点击卡片或按钮继续观看" : "自动连播已关闭，可手动选择下一个视频")
+          : "点击重播或选择下方推荐视频";
+      }
+    }
+  }
+
+  function hideEndOverlay() {
+    cancelEndCountdown(false);
+    endOverlayVisible = false;
+    if (endOverlay) endOverlay.classList.add("hidden");
+  }
+
+  function triggerPlayNext() {
+    const target = nextUpItem;
+    hideEndOverlay();
+    if (!target) return;
+    if (target.kind === "related" && target.bvid) {
+      postToHost("playVideo", { bvid: target.bvid });
+    } else {
+      postToHost("playNext");
+    }
+  }
+
+  function replayCurrentVideo() {
+    hideEndOverlay();
+    dmEngine.reset(0);
+    try { video.currentTime = 0; } catch {}
+    video.play().catch(() => {});
+    wakeHud();
+  }
+
+  function startEndCountdown() {
+    cancelEndCountdown(false);
+    if (!endOverlayVisible || isLiveMode || !autoPlayNext || !nextUpItem) {
+      cancelEndCountdown(true);
+      return;
+    }
+    endCountdownTotalMs = 8000;
+    endCountdownDeadlineMs = performance.now() + endCountdownTotalMs;
+    if (endCountdownTrack) endCountdownTrack.classList.remove("hidden");
+    if (btnEndCancelAuto) btnEndCancelAuto.classList.remove("hidden");
+
+    const updateTick = () => {
+      if (!endOverlayVisible || !autoPlayNext || !nextUpItem) {
+        cancelEndCountdown(true);
+        return;
+      }
+      const remainingMs = Math.max(0, endCountdownDeadlineMs - performance.now());
+      const remainingSec = Math.ceil(remainingMs / 1000);
+      const pct = clamp((remainingMs / endCountdownTotalMs) * 100, 0, 100);
+      if (endCountdownFill) endCountdownFill.style.width = `${pct}%`;
+      if (endCountdownLabel) endCountdownLabel.textContent = `${remainingSec} 秒后自动播放`;
+      if (endStatusText) endStatusText.textContent = `${remainingSec} 秒后即将播放下一项`;
+      if (remainingMs <= 0) {
+        triggerPlayNext();
+      }
+    };
+
+    updateTick();
+    endCountdownTimer = setInterval(updateTick, 100);
+  }
+
+  function renderEndOverlay() {
+    if (!endOverlay) return;
+    syncAutoPlayUI();
+
+    if (endNextCard) {
+      if (nextUpItem) {
+        endNextCard.classList.remove("hidden");
+        const badgeText = nextUpItem.kind === "page"
+          ? (nextUpItem.badge || "下一集 / 下一P")
+          : nextUpItem.kind === "collection"
+            ? "合集下一集"
+            : "即将播放 · 相关推荐";
+        if (endNextBadge) endNextBadge.textContent = badgeText;
+        if (endNextTitle) endNextTitle.textContent = nextUpItem.title || "下一个视频";
+        if (endNextSub) endNextSub.textContent = nextUpItem.subtitle || "";
+        if (endNextCover) {
+          if (nextUpItem.coverUrl) {
+            endNextCover.src = nextUpItem.coverUrl;
+            endNextCover.classList.remove("hidden");
+          } else {
+            endNextCover.removeAttribute("src");
+            endNextCover.classList.add("hidden");
+          }
+        }
+        if (endNextDuration) {
+          if (nextUpItem.durationText) {
+            endNextDuration.textContent = nextUpItem.durationText;
+            endNextDuration.classList.remove("hidden");
+          } else {
+            endNextDuration.classList.add("hidden");
+          }
+        }
+      } else {
+        endNextCard.classList.add("hidden");
+      }
+    }
+
+    if (endRelatedSection && endRelatedGrid) {
+      if (endSectionTitle) endSectionTitle.textContent = endSectionHeading || "接下来看什么 · 相关推荐";
+      endRelatedGrid.textContent = "";
+      if (relatedItems.length > 0) {
+        endRelatedSection.classList.remove("hidden");
+        for (const item of relatedItems.slice(0, 6)) {
+          const card = document.createElement("button");
+          card.type = "button";
+          card.className = "end-card";
+          card.dataset.bvid = item.bvid || "";
+          card.title = item.title || "";
+
+          const thumb = document.createElement("div");
+          thumb.className = "end-card-thumb";
+          if (item.coverUrl) {
+            const img = document.createElement("img");
+            img.alt = "";
+            img.loading = "lazy";
+            img.src = item.coverUrl;
+            thumb.appendChild(img);
+          }
+          if (item.badge) {
+            const badge = document.createElement("span");
+            badge.className = "end-card-badge";
+            badge.textContent = item.badge;
+            thumb.appendChild(badge);
+          }
+          if (item.durationText) {
+            const dur = document.createElement("span");
+            dur.className = "end-card-dur";
+            dur.textContent = item.durationText;
+            thumb.appendChild(dur);
+          }
+
+          const body = document.createElement("div");
+          body.className = "end-card-body";
+          const titleEl = document.createElement("div");
+          titleEl.className = "end-card-title";
+          titleEl.textContent = item.title || "";
+          const metaEl = document.createElement("div");
+          metaEl.className = "end-card-meta";
+          const metaParts = [item.authorName, item.viewCountText ? `${item.viewCountText} 播放` : ""].filter(Boolean);
+          metaEl.textContent = metaParts.join(" · ");
+
+          body.appendChild(titleEl);
+          body.appendChild(metaEl);
+          card.appendChild(thumb);
+          card.appendChild(body);
+          card.addEventListener("click", () => {
+            if (!item.bvid) return;
+            hideEndOverlay();
+            postToHost("playVideo", { bvid: item.bvid, cid: item.cid || 0 });
+          });
+          endRelatedGrid.appendChild(card);
+        }
+      } else {
+        endRelatedSection.classList.add("hidden");
+      }
+    }
+
+    if (!endCountdownTimer) {
+      cancelEndCountdown(true);
+    }
+  }
+
+  function showEndOverlay() {
+    if (isLiveMode || !endOverlay) return;
+    closeAllMenus();
+    endOverlayVisible = true;
+    endCountdownCancelledByUser = false;
+    renderEndOverlay();
+    endOverlay.classList.remove("hidden");
+    wakeHud();
+    if (autoPlayNext && nextUpItem) {
+      startEndCountdown();
+    } else {
+      cancelEndCountdown(true);
+    }
+  }
+
+  function setRelatedVideos(items, nextItem, sectionTitle) {
+    relatedItems = Array.isArray(items)
+      ? items.filter((it) => it && it.bvid).slice(0, 6)
+      : [];
+    endSectionHeading = typeof sectionTitle === "string" && sectionTitle.trim()
+      ? sectionTitle.trim()
+      : "接下来看什么 · 相关推荐";
+    if (nextItem && typeof nextItem === "object" && nextItem.title) {
+      nextUpItem = nextItem;
+    } else if (relatedItems.length > 0) {
+      const first = relatedItems[0];
+      nextUpItem = {
+        kind: "related",
+        bvid: first.bvid,
+        title: first.title,
+        subtitle: [first.authorName, first.viewCountText ? `${first.viewCountText} 播放` : ""].filter(Boolean).join(" · "),
+        coverUrl: first.coverUrl || "",
+        durationText: first.durationText || ""
+      };
+    } else {
+      nextUpItem = null;
+    }
+
+    if (endOverlayVisible) {
+      renderEndOverlay();
+      if (autoPlayNext && nextUpItem && !endCountdownCancelledByUser && !endCountdownTimer) {
+        startEndCountdown();
+      }
+    }
+  }
+
   function applyCommonPayloadUI(payload) {
     videoTitle.textContent = payload.title || "";
     audioTitle.textContent = payload.title || "纯音频播放中";
@@ -1772,28 +2245,7 @@
       dmComposeInput.placeholder = isLiveMode ? "发条直播弹幕（回车发送）..." : "发条友善弹幕见证当下...";
     }
 
-    if (payload.settings) {
-      video.volume = clamp(payload.settings.volume ?? 0.85, 0, 1);
-      volumeSlider.value = String(video.volume);
-      video.playbackRate = isLiveMode ? 1.0 : (payload.settings.playbackRate ?? 1.0);
-      btnSpeed.textContent = `${video.playbackRate.toFixed(video.playbackRate % 1 === 0 ? 1 : 2)}x`;
-      dmEngine.enabled = payload.settings.danmakuEnabled !== false;
-      dmEngine.opacity = payload.settings.danmakuOpacity ?? 0.85;
-      dmEngine.scale = payload.settings.danmakuScale ?? 1.0;
-      dmEngine.areaRatio = payload.settings.danmakuArea ?? 0.65;
-      dmEngine.strokeMode = payload.settings.danmakuStroke || localStorage.getItem("bilidesk_dm_stroke") || "heavy";
-      dmEngine.syncOpacity();
-      dmEngine.rebuildSprites();
-      btnDanmaku.classList.toggle("active", dmEngine.enabled);
-      dmEnabled.checked = dmEngine.enabled;
-      dmOpacity.value = String(dmEngine.opacity);
-      if (dmOpacityVal) dmOpacityVal.textContent = `${Math.round(dmEngine.opacity * 100)}%`;
-      dmScale.value = String(dmEngine.scale);
-      if (dmScaleVal) dmScaleVal.textContent = `${Number(dmEngine.scale).toFixed(1)}x`;
-      if (dmStroke) dmStroke.value = dmEngine.strokeMode;
-      dmArea.value = String(dmEngine.areaRatio);
-    }
-
+    applySettings(payload.settings || {}, true);
     renderQualityMenu(payload.qualities, payload.currentQuality);
   }
 
@@ -1801,6 +2253,9 @@
     const myGen = ++loadGeneration;
     isLiveMode = false;
     stage.classList.remove("live-mode");
+    hideEndOverlay();
+    relatedItems = [];
+    nextUpItem = null;
     stopAllSessions();
 
     showLoading(true, "正在缓冲视频...");
@@ -1823,6 +2278,9 @@
     const myGen = ++loadGeneration;
     isLiveMode = true;
     stage.classList.add("live-mode");
+    hideEndOverlay();
+    relatedItems = [];
+    nextUpItem = null;
     stopAllSessions();
     dmEngine.setItems([]);
 
@@ -1867,12 +2325,21 @@
     wakeHud();
   }
 
-  video.addEventListener("play", syncPlayState);
+  video.addEventListener("play", () => {
+    hideEndOverlay();
+    syncPlayState();
+  });
   video.addEventListener("pause", syncPlayState);
-  video.addEventListener("loadedmetadata", reportVideoDimensions);
+  video.addEventListener("loadedmetadata", () => {
+    if (!isLiveMode && video.defaultPlaybackRate && Math.abs(video.playbackRate - video.defaultPlaybackRate) > 0.01) {
+      video.playbackRate = video.defaultPlaybackRate;
+    }
+    reportVideoDimensions();
+  });
   video.addEventListener("resize", reportVideoDimensions);
   video.addEventListener("waiting", () => showLoading(true, "正在缓冲..."));
   video.addEventListener("playing", () => {
+    hideEndOverlay();
     showLoading(false);
     reportVideoDimensions();
   });
@@ -1882,6 +2349,9 @@
   });
   video.addEventListener("ended", () => {
     wakeHud();
+    if (!isLiveMode) {
+      showEndOverlay();
+    }
     postToHost("ended");
   });
 
@@ -1921,6 +2391,7 @@
   });
 
   video.addEventListener("seeking", () => {
+    hideEndOverlay();
     const cur = video.currentTime || 0;
     dmEngine.reset(cur);
     if (activeDashController) activeDashController.handleSeek(cur);
@@ -1952,7 +2423,10 @@
   });
 
   window.addEventListener("mouseup", () => {
-    isAdjustingVolume = false;
+    if (isAdjustingVolume) {
+      isAdjustingVolume = false;
+      flushSettingsPersist();
+    }
     if (isDraggingSeek) {
       isDraggingSeek = false;
       progressWrap.classList.remove("dragging");
@@ -2000,16 +2474,10 @@
   stage.addEventListener(
     "wheel",
     (e) => {
-      if (e.target && e.target.closest && e.target.closest(".menu, .popover")) return;
+      if (e.target && e.target.closest && e.target.closest(".menu, .popover, .end-overlay")) return;
       e.preventDefault();
       const delta = e.deltaY < 0 ? 0.05 : -0.05;
-      video.muted = false;
-      video.volume = clamp(Math.round((video.volume + delta) * 100) / 100, 0, 1);
-      volumeSlider.value = String(video.volume);
-      syncMuteState();
-      showOsd(`音量 ${Math.round(video.volume * 100)}%`);
-      wakeHud();
-      postToHost("settingsChanged", { volume: video.volume });
+      applyUserVolume(video.volume + delta, false, { showToast: true, immediate: false });
     },
     { passive: false }
   );
@@ -2023,23 +2491,17 @@
   video.addEventListener("dblclick", () => postToHost("toggleFullscreen"));
 
   btnPlay.addEventListener("click", togglePlay);
-  btnMute.addEventListener("click", () => {
-    video.muted = !video.muted;
-    syncMuteState();
-    showOsd(video.muted ? "已静音" : `音量 ${Math.round(video.volume * 100)}%`);
-    wakeHud();
-  });
+  btnMute.addEventListener("click", () => toggleMute(true));
 
   volumeSlider.addEventListener("mousedown", () => {
     isAdjustingVolume = true;
     wakeHud();
   });
   volumeSlider.addEventListener("input", () => {
-    video.muted = false;
-    video.volume = parseFloat(volumeSlider.value);
-    syncMuteState();
-    wakeHud();
-    postToHost("settingsChanged", { volume: video.volume });
+    applyUserVolume(parseFloat(volumeSlider.value), false, { showToast: false, immediate: false });
+  });
+  volumeSlider.addEventListener("change", () => {
+    applyUserVolume(parseFloat(volumeSlider.value), false, { showToast: false, immediate: true });
   });
 
   // Danmaku button + popover
@@ -2082,14 +2544,31 @@
     dmEngine.opacity = parseFloat(dmOpacity.value);
     if (dmOpacityVal) dmOpacityVal.textContent = `${Math.round(dmEngine.opacity * 100)}%`;
     dmEngine.syncOpacity();
-    postToHost("settingsChanged", { danmakuOpacity: dmEngine.opacity });
+    queueSettingsPersist({ danmakuOpacity: dmEngine.opacity }, false);
+  });
+  dmOpacity.addEventListener("change", () => {
+    queueSettingsPersist({ danmakuOpacity: dmEngine.opacity }, true);
   });
   dmScale.addEventListener("input", () => {
     dmEngine.scale = parseFloat(dmScale.value);
     if (dmScaleVal) dmScaleVal.textContent = `${dmEngine.scale.toFixed(1)}x`;
     dmEngine.rebuildSprites();
-    postToHost("settingsChanged", { danmakuScale: dmEngine.scale });
+    queueSettingsPersist({ danmakuScale: dmEngine.scale }, false);
   });
+  dmScale.addEventListener("change", () => {
+    queueSettingsPersist({ danmakuScale: dmEngine.scale }, true);
+  });
+  if (dmSpeed) {
+    dmSpeed.addEventListener("input", () => {
+      dmEngine.speedScale = Math.round(clamp(parseFloat(dmSpeed.value), 0.5, 2.0) * 10) / 10;
+      if (dmSpeedVal) dmSpeedVal.textContent = `${dmEngine.speedScale.toFixed(1)}x`;
+      try { localStorage.setItem("bilidesk_dm_speed", String(dmEngine.speedScale)); } catch {}
+      queueSettingsPersist({ danmakuSpeed: dmEngine.speedScale }, false);
+    });
+    dmSpeed.addEventListener("change", () => {
+      queueSettingsPersist({ danmakuSpeed: dmEngine.speedScale }, true);
+    });
+  }
   if (dmStroke) {
     dmStroke.addEventListener("change", () => {
       dmEngine.strokeMode = dmStroke.value || "heavy";
@@ -2162,6 +2641,33 @@
     showOsd(audioOnlyMode ? "已切换至纯音频模式" : "已恢复视频画面");
   });
 
+  if (btnAutoPlay) {
+    btnAutoPlay.addEventListener("click", () => {
+      setAutoPlayNext(!autoPlayNext, { persist: true, showToast: true });
+    });
+  }
+
+  if (btnEndReplay) {
+    btnEndReplay.addEventListener("click", replayCurrentVideo);
+  }
+  if (endAutoPlayToggle) {
+    endAutoPlayToggle.addEventListener("change", () => {
+      setAutoPlayNext(endAutoPlayToggle.checked, { persist: true, showToast: false });
+    });
+  }
+  if (btnEndClose) {
+    btnEndClose.addEventListener("click", hideEndOverlay);
+  }
+  if (btnEndPlayNow) {
+    btnEndPlayNow.addEventListener("click", triggerPlayNext);
+  }
+  if (btnEndCancelAuto) {
+    btnEndCancelAuto.addEventListener("click", () => {
+      endCountdownCancelledByUser = true;
+      cancelEndCountdown(true);
+    });
+  }
+
   btnSpeed.addEventListener("click", (e) => {
     e.stopPropagation();
     const open = speedMenu.classList.contains("hidden");
@@ -2172,13 +2678,12 @@
   speedMenu.querySelectorAll(".menu-item").forEach((el) => {
     el.addEventListener("click", () => {
       const rate = parseFloat(el.dataset.rate);
+      video.defaultPlaybackRate = rate;
       video.playbackRate = rate;
-      btnSpeed.textContent = `${rate}x`;
-      speedMenu.querySelectorAll(".menu-item").forEach((m) => m.classList.remove("active"));
-      el.classList.add("active");
+      syncSpeedMenuActive(rate);
       closeAllMenus();
       showOsd(`倍速 ${rate}x`);
-      postToHost("settingsChanged", { playbackRate: rate });
+      queueSettingsPersist({ playbackRate: rate }, true);
     });
   });
 
@@ -2235,23 +2740,14 @@
         break;
       case "ArrowUp":
         e.preventDefault();
-        video.muted = false;
-        video.volume = clamp(video.volume + 0.05, 0, 1);
-        volumeSlider.value = String(video.volume);
-        syncMuteState();
-        showOsd(`音量 ${Math.round(video.volume * 100)}%`);
+        applyUserVolume(video.volume + 0.05, false, { showToast: true, immediate: true });
         break;
       case "ArrowDown":
         e.preventDefault();
-        video.volume = clamp(video.volume - 0.05, 0, 1);
-        volumeSlider.value = String(video.volume);
-        syncMuteState();
-        showOsd(`音量 ${Math.round(video.volume * 100)}%`);
+        applyUserVolume(video.volume - 0.05, false, { showToast: true, immediate: true });
         break;
       case "KeyM":
-        video.muted = !video.muted;
-        syncMuteState();
-        showOsd(video.muted ? "已静音" : "取消静音");
+        toggleMute(true);
         break;
       case "KeyD":
         dmEngine.enabled = !dmEngine.enabled;
@@ -2271,6 +2767,10 @@
         postToHost("toggleSidebar");
         break;
       case "Escape":
+        if (!isFullscreenMode && endOverlayVisible) {
+          hideEndOverlay();
+          break;
+        }
         postToHost("exitFullscreen");
         break;
     }
@@ -2309,8 +2809,17 @@
           break;
         case "stop":
           loadGeneration++;
+          hideEndOverlay();
+          relatedItems = [];
+          nextUpItem = null;
           stopAllSessions();
           dmEngine.setItems([]);
+          break;
+        case "updateSettings":
+          if (msg.settings) applySettings(msg.settings, false);
+          break;
+        case "relatedVideos":
+          setRelatedVideos(msg.items, msg.nextItem, msg.sectionTitle);
           break;
         case "toggleDanmaku":
           dmEngine.enabled = Boolean(msg.enabled);
