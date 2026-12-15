@@ -22,6 +22,7 @@ public sealed partial class BiliApiService : IDisposable
 
     private readonly CookieContainer _cookieContainer = new();
     private readonly HttpClient _http;
+    private readonly HttpClient _redirectHttp;
     private readonly SemaphoreSlim _wbiLock = new(1, 1);
 
     private string _imgKey = string.Empty;
@@ -47,6 +48,20 @@ public sealed partial class BiliApiService : IDisposable
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(DefaultUserAgent);
         _http.DefaultRequestHeaders.Referrer = new Uri("https://www.bilibili.com/");
         _http.DefaultRequestHeaders.Add("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+
+        var redirectHandler = new SocketsHttpHandler
+        {
+            UseCookies = false,
+            AllowAutoRedirect = false,
+            AutomaticDecompression = DecompressionMethods.All,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        };
+        _redirectHttp = new HttpClient(redirectHandler)
+        {
+            Timeout = TimeSpan.FromSeconds(12)
+        };
+        _redirectHttp.DefaultRequestHeaders.UserAgent.ParseAdd(DefaultUserAgent);
+        _redirectHttp.DefaultRequestHeaders.Add("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
     }
 
     public CookieContainer CookieContainer => _cookieContainer;
@@ -1619,42 +1634,6 @@ public sealed partial class BiliApiService : IDisposable
         };
     }
 
-    public async Task<string?> ResolveVideoIdentifierAsync(string rawInput, CancellationToken ct = default)
-    {
-        var input = rawInput.Trim();
-        if (string.IsNullOrEmpty(input)) return null;
-
-        var bvMatch = BvidRegex().Match(input);
-        if (bvMatch.Success) return bvMatch.Value;
-
-        var avMatch = AvidRegex().Match(input);
-        if (avMatch.Success) return "av" + avMatch.Groups[1].Value;
-
-        if (input.Contains("b23.tv", StringComparison.OrdinalIgnoreCase))
-        {
-            var urlMatch = UrlRegex().Match(input);
-            if (urlMatch.Success)
-            {
-                try
-                {
-                    using var req = new HttpRequestMessage(HttpMethod.Get, urlMatch.Value);
-                    using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
-                    var finalUri = resp.RequestMessage?.RequestUri?.ToString() ?? string.Empty;
-                    var finalBv = BvidRegex().Match(finalUri);
-                    if (finalBv.Success) return finalBv.Value;
-                    var finalAv = AvidRegex().Match(finalUri);
-                    if (finalAv.Success) return "av" + finalAv.Groups[1].Value;
-                }
-                catch
-                {
-                    // Ignore short link resolution failure
-                }
-            }
-        }
-
-        return null;
-    }
-
     private static VideoCard? ParseFeedItem(JsonElement item)
     {
         var bvid = GetString(item, "bvid");
@@ -1890,20 +1869,15 @@ public sealed partial class BiliApiService : IDisposable
     private static bool GetBool(JsonElement el, string prop)
         => el.TryGetProperty(prop, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False && v.GetBoolean();
 
-    [GeneratedRegex(@"BV[0-9A-Za-z]{10}", RegexOptions.CultureInvariant)]
-    private static partial Regex BvidRegex();
-
-    [GeneratedRegex(@"\bav(\d+)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex AvidRegex();
-
-    [GeneratedRegex(@"https?://[^\s]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex UrlRegex();
-
     [GeneratedRegex("<[^>]+>", RegexOptions.CultureInvariant)]
     private static partial Regex HtmlTagRegex();
 
     public void Dispose()
     {
+        if (!ReferenceEquals(_redirectHttp, _http))
+        {
+            _redirectHttp.Dispose();
+        }
         _http.Dispose();
         _wbiLock.Dispose();
     }

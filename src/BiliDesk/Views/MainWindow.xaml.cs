@@ -47,6 +47,7 @@ public partial class MainWindow : Window
         {
             if (IsEditing(e.NewFocus)) CancelPlayerKeys();
         };
+        DataObject.AddPastingHandler(SearchBox, SearchBox_Pasting);
     }
 
     private bool _compact;
@@ -230,6 +231,23 @@ public partial class MainWindow : Window
             e.Handled = true;
             _vm.SubmitSearchCommand.Execute(null);
         }
+    }
+
+    private static void SearchBox_Pasting(object sender, DataObjectPastingEventArgs e)
+    {
+        var format = e.DataObject.GetDataPresent(DataFormats.UnicodeText)
+            ? DataFormats.UnicodeText
+            : e.DataObject.GetDataPresent(DataFormats.Text)
+                ? DataFormats.Text
+                : null;
+        if (format is null || e.DataObject.GetData(format) is not string text) return;
+        if (!text.Contains('\r') && !text.Contains('\n')) return;
+
+        var flattened = text.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
+        var sanitized = new DataObject();
+        sanitized.SetData(DataFormats.UnicodeText, flattened);
+        sanitized.SetData(DataFormats.Text, flattened);
+        e.DataObject = sanitized;
     }
 
     internal void FocusSearch()

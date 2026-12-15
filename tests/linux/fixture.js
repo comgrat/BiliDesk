@@ -76,6 +76,25 @@ export const desk = {
       data.GetNav = { isLogin: false }
       return window.desk.api('ClearCache')
     }
+    if (name === 'ResolveInput') {
+      const text = String(args.rawInput || '').trim()
+      const room = text.match(/(?:live\.bilibili\.com\/(?:(?:blanc|h5|newh5)\/)?|^live[:：]\s*)(\d+)/i)
+      if (room) return { kind: 'live', roomId: room[1] }
+      const space = text.match(/(?:space\.bilibili\.com\/|m\.bilibili\.com\/space\/|^(?:uid|space)[:：]\s*)(\d+)/i)
+      if (space) return { kind: 'space', mid: space[1] }
+      const show = text.match(/(?:bangumi\/play\/|^)(ss|ep)(\d+)$/i)
+      if (show) return show[1].toLowerCase() === 'ss'
+        ? { kind: 'bangumi', seasonId: show[2] }
+        : { kind: 'bangumi', epId: show[2] }
+      const bv = text.match(/BV[a-zA-Z0-9]{10}/i)?.[0]
+      if (bv) {
+        const p = text.match(/[?&]p=(\d+)/i)?.[1]
+        return { kind: 'video', bvidOrAid: 'BV' + bv.slice(2), ...(p ? { page: Number(p) } : {}) }
+      }
+      const av = text.match(/^av(\d+)$/i)
+      if (av) return { kind: 'video', bvidOrAid: 'av' + av[1] }
+      return null
+    }
     if (name === 'ResolveVideoIdentifier') return args.rawInput.match(/BV[a-zA-Z0-9]{10}/)?.[0] || null
     if (name === 'GetVideoDetail') {
       const episode = collection.sections[0].episodes.find(ep => ep.bvid === args.bvidOrAid)

@@ -39,6 +39,147 @@ Check(av.GetString() == "av2020", "AV number");
 var search = await Call("ResolveVideoIdentifier", new { rawInput = "Linux 桌面" });
 Check(search.ValueKind == JsonValueKind.Null, "plain search text");
 
+// Comprehensive ResolveInput checks (offline local + mocked HTTP redirect / API resolution)
+Check((await Call("ResolveInput", new { rawInput = "我的世界 EP01" })).ValueKind == JsonValueKind.Null, "plain text with EP01 stays search");
+Check((await Call("ResolveInput", new { rawInput = "RTX 5090 AV1 编码" })).ValueKind == JsonValueKind.Null, "plain text with AV1 stays search");
+Check((await Call("ResolveInput", new { rawInput = "高达 SS100 拼装" })).ValueKind == JsonValueKind.Null, "plain text with SS100 stays search");
+Check((await Call("ResolveInput", new { rawInput = "md5 校验工具" })).ValueKind == JsonValueKind.Null, "plain text with md5 stays search");
+Check((await Call("ResolveInput", new { rawInput = "https://evil-b23.tv/abc1234" })).ValueKind == JsonValueKind.Null && transport.Calls == 0,
+    "non-bilibili spoofed short host never triggers HTTP");
+
+var lowerBv = await Call("ResolveInput", new { rawInput = "bv1GJ411x7h7?p=3" });
+Check(lowerBv.GetProperty("kind").GetString() == "video"
+      && lowerBv.GetProperty("bvidOrAid").GetString() == "BV1GJ411x7h7"
+      && lowerBv.GetProperty("page").GetInt32() == 3, "lowercase bv prefix + ?p=3");
+
+var mobileLive = await Call("ResolveInput", new { rawInput = "【直播】https://live.bilibili.com/h5/214532?from=share，快来！" });
+Check(mobileLive.GetProperty("kind").GetString() == "live" && mobileLive.GetProperty("roomId").GetString() == "214532",
+    "live h5 URL with trailing Chinese punctuation");
+
+var spaceLink = await Call("ResolveInput", new { rawInput = "UP主 m.bilibili.com/space/42" });
+Check(spaceLink.GetProperty("kind").GetString() == "space" && spaceLink.GetProperty("mid").GetString() == "42",
+    "schemeless mobile space URL");
+
+var legacyAcg = await Call("ResolveInput", new { rawInput = "acg.tv/u42" });
+Check(legacyAcg.GetProperty("kind").GetString() == "space" && legacyAcg.GetProperty("mid").GetString() == "42",
+    "legacy acg.tv user link");
+
+var deepVideo = await Call("ResolveInput", new { rawInput = "bilibili://video/170001?p=2" });
+Check(deepVideo.GetProperty("kind").GetString() == "video"
+      && deepVideo.GetProperty("bvidOrAid").GetString() == "av170001"
+      && deepVideo.GetProperty("page").GetInt32() == 2, "bilibili:// numeric aid deep link");
+
+var festival = await Call("ResolveInput", new { rawInput = "https://www.bilibili.com/festival/2025bnj?bvid=BV1xx411c7mD&cid=9988" });
+Check(festival.GetProperty("kind").GetString() == "video"
+      && festival.GetProperty("bvidOrAid").GetString() == "BV1xx411c7mD"
+      && festival.GetProperty("cid").GetString() == "9988", "festival URL with bvid and cid");
+
+var wrappedJump = await Call("ResolveInput", new { rawInput = "https://mall.bilibili.com/jump.html?url=https%3A%2F%2Fwww.bilibili.com%2Fvideo%2FBV1xx411c7mD%3Fp%3D4" });
+Check(wrappedJump.GetProperty("kind").GetString() == "video"
+      && wrappedJump.GetProperty("bvidOrAid").GetString() == "BV1xx411c7mD"
+      && wrappedJump.GetProperty("page").GetInt32() == 4, "mall jump wrapper URL");
+
+// Mocked HTTP redirects & API lookups (still 100% offline via FixtureTransport)
+var callsBeforeHttp = transport.Calls;
+transport.CustomHandler = req =>
+{
+    var url = req.RequestUri!.AbsoluteUri;
+    HttpResponseMessage Redirect(string to)
+    {
+        var r = new HttpResponseMessage(System.Net.HttpStatusCode.Found);
+        r.Headers.Location = new Uri(to, UriKind.RelativeOrAbsolute);
+        return r;
+    }
+
+    if (url.StartsWith("https://b23.tv/cm-abc_123", StringComparison.OrdinalIgnoreCase))
+        return Redirect("http://www.bilibili.com/video/BV1xx411c7mD?p=2&share_source=copy_web");
+    if (url.StartsWith("https://bili2233.cn/live777", StringComparison.OrdinalIgnoreCase))
+        return Redirect("https://live.bilibili.com/h5/777?broadcast_type=0");
+    if (url.StartsWith("https://bili22.cn/bgm888", StringComparison.OrdinalIgnoreCase))
+        return Redirect("https://b23.tv/hop2bgm");
+    if (url.StartsWith("https://b23.tv/hop2bgm", StringComparison.OrdinalIgnoreCase))
+        return Redirect("https://m.bilibili.com/bangumi/play/ep200170?share_medium=android");
+    if (url.StartsWith("https://bili33.cn/up42", StringComparison.OrdinalIgnoreCase))
+        return Redirect("https://m.bilibili.com/space/42?share_source=copy_web");
+    if (url.StartsWith("https://b23.tv/EP12345", StringComparison.Ordinal))
+        return Redirect("https://www.bilibili.com/video/BV1GJ411x7h7");
+    if (url.StartsWith("https://b23.tv/htmlRedir", StringComparison.OrdinalIgnoreCase))
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                "<html><head><meta http-equiv=\"refresh\" content=\"0;url=https://www.bilibili.com/bangumi/play/ss12548\"></head></html>",
+                System.Text.Encoding.UTF8, "text/html")
+        };
+    if (url.StartsWith("https://b23.tv/mdJump", StringComparison.OrdinalIgnoreCase))
+        return Redirect("https://www.bilibili.com/bangumi/media/md28229899");
+    if (url.StartsWith("https://api.bilibili.com/pgc/review/user?media_id=28229899", StringComparison.OrdinalIgnoreCase))
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"code":0,"result":{"media":{"season_id":34430}}}""")
+        };
+    if (url.StartsWith("https://b23.tv/dynJump", StringComparison.OrdinalIgnoreCase))
+        return Redirect("https://www.bilibili.com/opus/9876543210");
+    if (url.StartsWith("https://api.bilibili.com/x/polymer/web-dynamic/v1/detail?id=9876543210", StringComparison.OrdinalIgnoreCase))
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"code":0,"data":{"item":{"modules":{"module_dynamic":{"major":{"archive":{"bvid":"BV1xx411c7mD"}}}}}}}""")
+        };
+    if (url.StartsWith("https://www.bilibili.com/", StringComparison.OrdinalIgnoreCase))
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent("") };
+    return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+};
+
+// Share text with misleading EP01 in title, newline, zero-width space, hyphen/underscore short code, Chinese punctuation, and HTTPS->HTTP redirect
+var messyShort = await Call("ResolveInput", new { rawInput = "【实况 EP01】\r\n快来看https://b23.tv/\u200Bcm-abc_123，太好看了！" });
+Check(messyShort.GetProperty("kind").GetString() == "video"
+      && messyShort.GetProperty("bvidOrAid").GetString() == "BV1xx411c7mD"
+      && messyShort.GetProperty("page").GetInt32() == 2,
+    "b23.tv with hyphen/underscore, title EP01, zero-width char, Chinese punctuation, and HTTP downgrade");
+
+// Schemeless bili2233.cn redirecting to live h5
+var bili2233Live = await Call("ResolveInput", new { rawInput = "来看直播bili2233.cn/live777快进来" });
+Check(bili2233Live.GetProperty("kind").GetString() == "live" && bili2233Live.GetProperty("roomId").GetString() == "777",
+    "schemeless bili2233.cn redirecting to live h5 with adjacent CJK text");
+
+// Multi-hop bili22.cn -> b23.tv -> mobile bangumi ep
+var multiHopBgm = await Call("ResolveInput", new { rawInput = "(https://bili22.cn/bgm888)" });
+Check(multiHopBgm.GetProperty("kind").GetString() == "bangumi" && multiHopBgm.GetProperty("epId").GetString() == "200170",
+    "multi-hop bili22.cn -> b23.tv -> bangumi ep");
+
+// bili33.cn -> mobile space
+var spaceShort = await Call("ResolveInput", new { rawInput = "bili33.cn/up42" });
+Check(spaceShort.GetProperty("kind").GetString() == "space" && spaceShort.GetProperty("mid").GetString() == "42",
+    "schemeless bili33.cn -> user space");
+
+// Uppercase EP12345 random short code resolves via HTTP rather than colliding with bangumi ep12345
+var caseSensitiveShort = await Call("ResolveInput", new { rawInput = "https://b23.tv/EP12345" });
+Check(caseSensitiveShort.GetProperty("kind").GetString() == "video" && caseSensitiveShort.GetProperty("bvidOrAid").GetString() == "BV1GJ411x7h7",
+    "uppercase b23.tv/EP12345 resolves as short code rather than bangumi ep12345");
+
+// Community purified mirror b23.tf rewritten locally to official b23.tv
+var mirrorShort = await Call("ResolveInput", new { rawInput = "https://b23.tf/cm-abc_123" });
+Check(mirrorShort.GetProperty("kind").GetString() == "video" && mirrorShort.GetProperty("bvidOrAid").GetString() == "BV1xx411c7mD",
+    "b23.tf rewritten locally to official b23.tv");
+
+// 200 OK HTML meta-refresh fallback
+var htmlRedir = await Call("ResolveInput", new { rawInput = "https://b23.tv/htmlRedir" });
+Check(htmlRedir.GetProperty("kind").GetString() == "bangumi" && htmlRedir.GetProperty("seasonId").GetString() == "12548",
+    "200 OK HTML meta-refresh fallback");
+
+// b23.tv -> bangumi/media/md -> season_id API lookup
+var mdRedir = await Call("ResolveInput", new { rawInput = "https://b23.tv/mdJump" });
+Check(mdRedir.GetProperty("kind").GetString() == "bangumi" && mdRedir.GetProperty("seasonId").GetString() == "34430",
+    "b23.tv -> bangumi media md resolved to seasonId");
+
+// b23.tv -> opus dynamic -> embedded archive bvid
+var dynRedir = await Call("ResolveInput", new { rawInput = "https://b23.tv/dynJump" });
+Check(dynRedir.GetProperty("kind").GetString() == "video" && dynRedir.GetProperty("bvidOrAid").GetString() == "BV1xx411c7mD",
+    "b23.tv -> opus dynamic resolved to embedded video");
+
+transport.CustomHandler = null;
+transport.ResetCalls();
+Check(callsBeforeHttp == 0, "local resolution before mocked HTTP made zero network calls");
+
 const long rpid = 9007199254740997L;
 var wireId = Json(new CommentItem { Rpid = rpid }).GetProperty("rpid");
 Check(wireId.GetString() == "9007199254740997" && wireId.Deserialize<long>(json) == rpid, "64-bit comment ID");
@@ -190,11 +331,18 @@ sealed class FixtureTransport : HttpMessageHandler
     public string Response { get; set; } =
         """{"code":0,"data":{"rpid":9007199254740999,"like":true,"coin":false,"fav":true}}""";
     public string? GetResponse { get; set; }
+    public Func<HttpRequestMessage, HttpResponseMessage>? CustomHandler { get; set; }
+
+    public void ResetCalls() => Calls = 0;
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         Calls++;
         Path = request.RequestUri!.AbsolutePath;
+        if (CustomHandler is not null)
+        {
+            return CustomHandler(request);
+        }
         if (request.Method == HttpMethod.Get && GetResponse is not null)
         {
             return new HttpResponseMessage { Content = new StringContent(GetResponse) };

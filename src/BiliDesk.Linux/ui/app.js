@@ -233,7 +233,7 @@ function space(mid) {
 function mediaTarget(item) {
   if (item.roomId > 0) return { roomId: item.roomId }
   if (item.seasonId > 0 || item.epId > 0) return { seasonId: item.seasonId, epId: item.epId }
-  return { bvid: item.bvid, cid: item.cid }
+  return { bvid: item.bvid, cid: item.cid, ...(item.page > 0 ? { page: item.page } : {}) }
 }
 
 // Resolve aliases and capture the selected part without adding a history
@@ -258,15 +258,38 @@ function play(item, push = true) {
 async function search(rawInput) {
   if (!rawInput) return
   const request = ++searchGeneration
-  const room = rawInput.match(/(?:live\.bilibili\.com\/(?:blanc\/)?|live:)(\d+)/i)
-  if (room) return play({ roomId: room[1] })
-  const show = rawInput.match(/(?:bangumi\/play\/|\b)(ss|ep)(\d+)\b/i)
-  if (show) return play(show[1].toLowerCase() === 'ss' ? { seasonId: show[2] } : { epId: show[2] })
-  const bvid = await api('ResolveVideoIdentifier', { rawInput })
+  const resolved = await api('ResolveInput', { rawInput })
   if (request !== searchGeneration) return
-  if (bvid) return play({ bvid })
+  if (resolved) {
+    if (resolved.kind === 'live' && Number(resolved.roomId) > 0) return play({ roomId: resolved.roomId })
+    if (resolved.kind === 'bangumi' && (Number(resolved.seasonId) > 0 || Number(resolved.epId) > 0)) {
+      return play({
+        seasonId: Number(resolved.seasonId) > 0 ? resolved.seasonId : undefined,
+        epId: Number(resolved.epId) > 0 ? resolved.epId : undefined
+      })
+    }
+    if (resolved.kind === 'video' && resolved.bvidOrAid) {
+      return play({
+        bvid: resolved.bvidOrAid,
+        cid: Number(resolved.cid) > 0 ? resolved.cid : undefined,
+        page: Number(resolved.page) > 0 ? Number(resolved.page) : undefined
+      })
+    }
+    if (resolved.kind === 'space' && Number(resolved.mid) > 0) return openSpace(resolved.mid)
+  }
   navigate({ page: 'search', keyword: rawInput, tab: 'totalrank' })
 }
+
+$('#searchInput').addEventListener('paste', event => {
+  const text = event.clipboardData?.getData('text/plain')
+  if (!text || (!text.includes('\r') && !text.includes('\n'))) return
+  event.preventDefault()
+  const flattened = text.replace(/\r\n|\r|\n/g, ' ')
+  const input = $('#searchInput')
+  const start = input.selectionStart ?? input.value.length
+  const end = input.selectionEnd ?? input.value.length
+  input.setRangeText(flattened, start, end, 'end')
+})
 
 $('#search').onsubmit = event => {
   event.preventDefault()

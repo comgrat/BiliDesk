@@ -138,6 +138,7 @@ internal static class Program
         Check(playerJs.Contains("applyUserVolume") && playerJs.Contains("speedScale") && playerJs.Contains("showEndOverlay") && playerJs.Contains("playVideo") && playerJs.Contains("playNext") && playerJs.Contains("updateSettings"),
             "Player JS supports unified volume/mute persistence, danmaku speed, autoplay toggle, and end-screen recommendations");
         CheckPlaybackSettingsAndEndScreen(store, vm);
+        CheckLinkResolutionAndSearchPaste(window);
         Console.WriteLine("PASS WPF mini player has a single restore action and player HUD checks");
         vm.LivePlayerVm.Dispose();
         return 0;
@@ -595,6 +596,38 @@ internal static class Program
             vm.PlayerVm.OnPlayerSettingsChanged(resetDoc.RootElement);
         }
         Console.WriteLine("PASS WPF volume/mute persistence, danmaku speed, autoplay toggle, and end-screen related payload");
+    }
+
+    private static void CheckLinkResolutionAndSearchPaste(MainWindow window)
+    {
+        var p2 = BiliApiService.TryParseLocalInput("【实况 EP01】\r\nhttps://www.bilibili.com/video/BV1xx411c7mD?p=2，快来看");
+        Check(p2 is { Kind: "video", BvidOrAid: "BV1xx411c7mD", Page: 2 }, "Video URL with title EP01 and trailing punctuation");
+
+        var b23Bv = BiliApiService.TryParseLocalInput("快看b23.tv/BV1xx411c7mD/p3太好看了");
+        Check(b23Bv is { Kind: "video", BvidOrAid: "BV1xx411c7mD", Page: 3 }, "Schemeless b23.tv BV link with /p3 and CJK");
+
+        var h5Live = BiliApiService.TryParseLocalInput("live.bilibili.com/h5/214532");
+        Check(h5Live is { Kind: "live", RoomId: 214532 } && BiliApiService.TryExtractLiveRoomId("https://live.bilibili.com/h5/214532") == 214532,
+            "Mobile live h5 URL recognized");
+
+        var space = BiliApiService.TryParseLocalInput("【UP主】https://space.bilibili.com/42/video");
+        Check(space is { Kind: "space", Mid: 42 }, "Space URL recognized");
+
+        var deep = BiliApiService.TryParseLocalInput("bilibili://bangumi/episode/200170");
+        Check(deep is { Kind: "bangumi", EpId: 200170 } && BiliApiService.TryExtractBangumiId("ep200170") == (null, 200170),
+            "Bangumi deep link and standalone ep ID recognized");
+
+        Check(BiliApiService.TryParseLocalInput("RTX 5090 AV1 编码") is null, "AV1 search phrase not hijacked");
+        Check(BiliApiService.TryParseLocalInput("我的世界 EP01") is null, "EP01 search phrase not hijacked");
+
+        var searchBox = (TextBox)window.FindName("SearchBox");
+        var pasteData = new DataObject();
+        pasteData.SetData(DataFormats.UnicodeText, "【视频标题】\r\nhttps://b23.tv/pigt3PQ");
+        var pasteArgs = new DataObjectPastingEventArgs(pasteData, isDragDrop: false, DataFormats.UnicodeText);
+        searchBox.RaiseEvent(pasteArgs);
+        var sanitized = pasteArgs.DataObject.GetData(DataFormats.UnicodeText) as string;
+        Check(sanitized == "【视频标题】 https://b23.tv/pigt3PQ", $"SearchBox paste flattens newlines into spaces, got: {sanitized}");
+        Console.WriteLine("PASS WPF link resolution and multiline SearchBox paste handling");
     }
 
     private static void Check(bool ok, string context)

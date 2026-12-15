@@ -428,7 +428,7 @@
                                       Margin="0,0,9,0" />
 
                                 <Grid Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="搜索视频，或粘贴 BV / ss / ep / 直播间链接秒开..."
+                                    <TextBlock Text="搜索视频，或粘贴 BV / b23.tv / 番剧 / 直播 / UP 主链接秒开..."
                                                FontSize="12.5"
                                                Foreground="{DynamicResource TextMutedBrush}"
                                                IsHitTestVisible="False"

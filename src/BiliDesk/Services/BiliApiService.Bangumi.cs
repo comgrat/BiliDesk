@@ -1,6 +1,5 @@
 using System.Net.Http;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using BiliDesk.Models;
 
 namespace BiliDesk.Services;
@@ -401,27 +400,9 @@ public sealed partial class BiliApiService
 
     public static (long? SeasonId, long? EpId)? TryExtractBangumiId(string rawInput)
     {
-        if (string.IsNullOrWhiteSpace(rawInput)) return null;
-        var input = rawInput.Trim();
-
-        var epMatch = BangumiEpRegex().Match(input);
-        if (epMatch.Success && long.TryParse(epMatch.Groups[1].Value, out var epId) && epId > 0)
-        {
-            return (null, epId);
-        }
-
-        var ssMatch = BangumiSsRegex().Match(input);
-        if (ssMatch.Success && long.TryParse(ssMatch.Groups[1].Value, out var ssId) && ssId > 0)
-        {
-            return (ssId, null);
-        }
-
-        return null;
+        var resolved = TryParseLocalInput(rawInput);
+        return resolved is { Kind: "bangumi" } && (resolved.SeasonId is > 0 || resolved.EpId is > 0)
+            ? (resolved.SeasonId, resolved.EpId)
+            : null;
     }
-
-    [GeneratedRegex(@"(?:bangumi/play/|^|\b)ep(\d+)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex BangumiEpRegex();
-
-    [GeneratedRegex(@"(?:bangumi/play/|^|\b)ss(\d+)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex BangumiSsRegex();
 }

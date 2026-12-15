@@ -4,7 +4,7 @@ public abstract record NavigationEntry;
 public sealed record BrowseEntry(string Section, string? Tab = null, string Keyword = "", long Mid = 0, int Filter = 0) : NavigationEntry;
 public sealed record SeriesEntry(long? SeasonId, long? EpId) : NavigationEntry;
 public sealed record LiveEntry(long RoomId) : NavigationEntry;
-public sealed record VideoEntry(string Bvid, long? Cid) : NavigationEntry
+public sealed record VideoEntry(string Bvid, long? Cid, int? Page = null) : NavigationEntry
 {
     public bool SameVideo(VideoEntry other) => string.Equals(Bvid, other.Bvid, StringComparison.OrdinalIgnoreCase);
 }

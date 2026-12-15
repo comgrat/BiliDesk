@@ -194,8 +194,10 @@ export function createPlayer(root, ctx) {
       if (session && !session.live && session.detail) {
         const part = session.series && item.epId > 0
           ? session.pages.find(p => String(p.epId) === String(item.epId))
-          : !session.series && session.bvid === item.bvid && item.cid > 0 &&
-            session.pages.find(p => String(p.cid) === String(item.cid));
+          : !session.series && session.bvid === item.bvid && (item.cid > 0 || item.page > 0) &&
+            (item.cid > 0
+              ? session.pages.find(p => String(p.cid) === String(item.cid))
+              : session.pages.find((p, i) => Number(p.page || i + 1) === Number(item.page)));
         if (part) return session.select(part, 0, true);
       }
       session?.dispose();
@@ -605,8 +607,10 @@ class WatchSession {
     if (this.series) return item.epId > 0
       ? String(current.epId) === String(item.epId)
       : item.seasonId > 0 && String(current.seasonId) === String(item.seasonId);
+    const currentPageNum = Number(this.page?.page || (this.pages.indexOf(this.page) + 1) || this.item.page || 0);
     return item.bvid && [current.bvid, this.item.bvid].includes(item.bvid) &&
-      (!(item.cid > 0) || String(item.cid) === String(current.cid));
+      (!(item.cid > 0) || String(item.cid) === String(current.cid)) &&
+      (!(item.page > 0) || Number(item.page) === currentPageNum);
   }
 
   notify(change = {}) {
@@ -666,7 +670,7 @@ class WatchSession {
 
   async load() {
     this.status.textContent = '正在加载…';
-    const { roomId, epId, seasonId, bvid, cid } = this.item;
+    const { roomId, epId, seasonId, bvid, cid, page: preferredPage } = this.item;
     try {
       const detail = this.live ? await api('GetLiveRoomDetail', { roomId })
         : this.series ? await api('GetBangumiSeasonDetail', { seasonId, epId })
@@ -695,7 +699,11 @@ class WatchSession {
       this.collectionEpisodes = (detail.collection?.sections || []).flatMap(sec => sec.episodes || []);
       const index = this.series
         ? this.pages.findIndex(p => String(p.epId) === String(epId > 0 ? epId : detail.lastWatchedEpId))
-        : this.pages.findIndex(p => String(p.cid) === String(cid));
+        : cid > 0
+          ? this.pages.findIndex(p => String(p.cid) === String(cid))
+          : preferredPage > 0
+            ? this.pages.findIndex((p, i) => Number(p.page || i + 1) === Number(preferredPage))
+            : 0;
       const page = this.pages[Math.max(0, index)];
       this.page = null;
       this.renderPlaylistModule();

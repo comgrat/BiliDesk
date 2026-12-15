@@ -1,6 +1,5 @@
 using System.Net.Http;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using BiliDesk.Models;
 
 namespace BiliDesk.Services;
@@ -564,15 +563,8 @@ public sealed partial class BiliApiService
 
     public static long? TryExtractLiveRoomId(string rawInput)
     {
-        var input = rawInput.Trim();
-        if (string.IsNullOrEmpty(input)) return null;
-
-        var m = LiveRoomUrlRegex().Match(input);
-        if (m.Success && long.TryParse(m.Groups[1].Value, out var id) && id > 0)
-        {
-            return id;
-        }
-        return null;
+        var resolved = TryParseLocalInput(rawInput);
+        return resolved is { Kind: "live", RoomId: > 0 } ? resolved.RoomId : null;
     }
 
     private static HttpRequestMessage CreateLiveRequest(HttpMethod method, string url, string? referer = null)
@@ -582,7 +574,4 @@ public sealed partial class BiliApiService
         req.Headers.TryAddWithoutValidation("Origin", "https://live.bilibili.com");
         return req;
     }
-
-    [GeneratedRegex(@"(?:live\.bilibili\.com/(?:blanc/)?|live:)(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex LiveRoomUrlRegex();
 }

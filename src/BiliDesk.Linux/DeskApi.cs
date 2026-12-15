@@ -24,8 +24,10 @@ internal sealed class DeskApi(BiliApiService api, LocalMediaServer media) : IDis
                 return await api.GetPopularAsync(p.Page, p.Size(20), ct);
             case "SearchVideos":
                 return await api.SearchVideosAsync(p.Text("keyword"), p.Text("order", "totalrank"), p.Page, p.Size(), ct);
+            case "ResolveInput":
+                return await api.ResolveInputAsync(p.Text("rawInput"), ct);
             case "ResolveVideoIdentifier":
-                return await ResolveIdentifierAsync(p.Text("rawInput"), ct);
+                return await api.ResolveVideoIdentifierAsync(p.Text("rawInput"), ct);
             case "GetDynamicVideos":
                 return await api.GetDynamicVideosAsync(p.Text("offset", ""), ct);
             case "GetWatchLater":
@@ -134,20 +136,6 @@ internal sealed class DeskApi(BiliApiService api, LocalMediaServer media) : IDis
     }
 
     private static object Result((bool Ok, string Message) result) => new { result.Ok, result.Message };
-
-    private async Task<string?> ResolveIdentifierAsync(string input, CancellationToken ct)
-    {
-        // Pass only a recognized ID or the short link itself, never unrelated
-        // URLs that may also be present in text pasted from the clipboard.
-        var id = Regex.Match(input, @"BV[a-zA-Z0-9]{10}|\bav[0-9]+\b", RegexOptions.IgnoreCase);
-        if (id.Success)
-        {
-            var prefix = id.Value.StartsWith("av", StringComparison.OrdinalIgnoreCase) ? "av" : "BV";
-            return prefix + id.Value[2..];
-        }
-        var link = Regex.Match(input, @"\b(?:https?://)?b23\.tv/([a-zA-Z0-9]+)", RegexOptions.IgnoreCase);
-        return link.Success ? await api.ResolveVideoIdentifierAsync("https://b23.tv/" + link.Groups[1].Value, ct) : null;
-    }
 
     public void Dispose() => chat.Dispose();
 

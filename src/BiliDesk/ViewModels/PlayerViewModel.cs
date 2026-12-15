@@ -437,7 +437,7 @@ public partial class PlayerViewModel : ObservableObject
         RefreshLayoutPreferences();
     }
 
-    public async Task LoadVideoAsync(string bvidOrAid, long? preferredCid = null)
+    public async Task LoadVideoAsync(string bvidOrAid, long? preferredCid = null, int? preferredPage = null)
     {
         _streamRequest++;
         _loadCts?.Cancel();
@@ -498,9 +498,12 @@ public partial class PlayerViewModel : ObservableObject
             OnPropertyChanged(nameof(CollectionCountLabel));
             OnPropertyChanged(nameof(PlaylistTabLabel));
 
-            var targetPage = preferredCid.HasValue
+            var targetPage = preferredCid is > 0
                 ? Pages.FirstOrDefault(p => p.Cid == preferredCid.Value) ?? Pages.FirstOrDefault()
-                : Pages.FirstOrDefault();
+                : preferredPage is > 0
+                    ? Pages.FirstOrDefault(p => p.Page == preferredPage.Value)
+                      ?? (preferredPage.Value <= Pages.Count ? Pages[preferredPage.Value - 1] : Pages.FirstOrDefault())
+                    : Pages.FirstOrDefault();
 
             CurrentPage = targetPage ?? new VideoPageItem
             {

@@ -431,29 +431,27 @@ public partial class MainViewModel : ObservableObject
         var text = SearchInput.Trim();
         if (string.IsNullOrEmpty(text)) return;
 
-        // Instant live room open if user pasted live.bilibili.com/12345 or live:12345
-        var liveRoomId = BiliApiService.TryExtractLiveRoomId(text);
-        if (liveRoomId.HasValue)
-        {
-            await OpenLiveRoomByIdAsync(liveRoomId.Value);
-            return;
-        }
-
-        // Instant bangumi open if user pasted ss12345 / ep12345 / bangumi/play/...
-        var bangumiId = BiliApiService.TryExtractBangumiId(text);
-        if (bangumiId.HasValue)
-        {
-            await OpenBangumiByIdAsync(bangumiId.Value.SeasonId, bangumiId.Value.EpId);
-            return;
-        }
-
         var request = ++_searchRequest;
-        var resolved = await _api.ResolveVideoIdentifierAsync(text);
+        var resolved = await _api.ResolveInputAsync(text);
         if (request != _searchRequest) return;
-        if (!string.IsNullOrEmpty(resolved))
+
+        if (resolved is not null)
         {
-            await OpenVideoByIdAsync(resolved);
-            return;
+            switch (resolved.Kind)
+            {
+                case "live" when resolved.RoomId is > 0:
+                    await OpenLiveRoomByIdAsync(resolved.RoomId.Value);
+                    return;
+                case "bangumi" when resolved.SeasonId is > 0 || resolved.EpId is > 0:
+                    await OpenBangumiByIdAsync(resolved.SeasonId, resolved.EpId);
+                    return;
+                case "video" when !string.IsNullOrEmpty(resolved.BvidOrAid):
+                    await OpenVideoByIdAsync(resolved.BvidOrAid, resolved.Cid, resolved.Page);
+                    return;
+                case "space" when resolved.Mid is > 0:
+                    await OpenUserSpaceAsync(resolved.Mid.Value);
+                    return;
+            }
         }
 
         await OpenBrowseAsync(new BrowseEntry("search", SearchVm.SortOrder, text));
@@ -470,8 +468,8 @@ public partial class MainViewModel : ObservableObject
     public Task PlayFromPlayerAsync(string bvid, long? cid) =>
         OpenMediaAsync(new VideoEntry(bvid, cid), background: !IsPlayerPage && ActiveMediaKind == "video");
 
-    public Task OpenVideoByIdAsync(string bvidOrAid, long? cid = null) =>
-        OpenMediaAsync(new VideoEntry(bvidOrAid, cid));
+    public Task OpenVideoByIdAsync(string bvidOrAid, long? cid = null, int? page = null) =>
+        OpenMediaAsync(new VideoEntry(bvidOrAid, cid, page));
 
     [RelayCommand]
     public async Task OpenBangumiAsync(BangumiCard? card)
@@ -525,7 +523,9 @@ public partial class MainViewModel : ObservableObject
             next = target with { Bvid = loaded.Bvid };
         var resume = ActiveMediaKind != "none" && (current, next) switch
         {
-            (VideoEntry a, VideoEntry b) => a.SameVideo(b) && (b.Cid is not > 0 || a.Cid == b.Cid),
+            (VideoEntry a, VideoEntry b) => a.SameVideo(b)
+                && (b.Cid is not > 0 || a.Cid == b.Cid)
+                && (b.Page is not > 0 || PlayerVm.CurrentPage?.Page == b.Page),
             (SeriesEntry a, SeriesEntry b) => b.EpId is > 0 ? a.EpId == b.EpId : a.SeasonId == b.SeasonId,
             (LiveEntry a, LiveEntry b) => a.RoomId == b.RoomId ||
                 (LivePlayerVm.Detail?.RoomId == a.RoomId && LivePlayerVm.Detail.ShortId == b.RoomId),
@@ -566,10 +566,21 @@ public partial class MainViewModel : ObservableObject
             {
                 case VideoEntry video:
                     if (current is VideoEntry previous && previous.SameVideo(video) &&
-                        PlayerVm.Detail?.Bvid == video.Bvid && PlayerVm.CurrentPage?.Cid != video.Cid &&
-                        PlayerVm.Pages.FirstOrDefault(p => p.Cid == video.Cid) is { } part)
-                        await PlayerVm.RestorePageAsync(part);
-                    else await PlayerVm.LoadVideoAsync(video.Bvid, video.Cid);
+                        PlayerVm.Detail?.Bvid == video.Bvid)
+                    {
+                        var part = video.Cid is > 0
+                            ? PlayerVm.Pages.FirstOrDefault(p => p.Cid == video.Cid)
+                            : video.Page is > 0
+                                ? PlayerVm.Pages.FirstOrDefault(p => p.Page == video.Page)
+                                  ?? (video.Page.Value <= PlayerVm.Pages.Count ? PlayerVm.Pages[video.Page.Value - 1] : null)
+                                : null;
+                        if (part is not null && PlayerVm.CurrentPage?.Cid != part.Cid)
+                        {
+                            await PlayerVm.RestorePageAsync(part);
+                            break;
+                        }
+                    }
+                    await PlayerVm.LoadVideoAsync(video.Bvid, video.Cid, video.Page);
                     break;
                 case SeriesEntry series:
                     if (current is SeriesEntry && PlayerVm.Detail?.IsBangumi == true && PlayerVm.CurrentPage?.EpId != series.EpId &&
