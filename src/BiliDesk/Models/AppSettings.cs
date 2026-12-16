@@ -12,11 +12,15 @@ public sealed class AppSettings
     public AppThemeMode ThemeMode { get; set; } = AppThemeMode.Dark;
     public int PreferredQuality { get; set; } = 80; // 80=1080P, 112=1080P+, 116=1080P60, 120=4K
     public bool DanmakuEnabled { get; set; } = true;
+    public bool AdvancedDanmakuEnabled { get; set; } = true;
     public double DanmakuOpacity { get; set; } = 0.85;
     public double DanmakuScale { get; set; } = 1.0;
     public double DanmakuSpeed { get; set; } = 1.0;
     public double DanmakuAreaRatio { get; set; } = 0.65;
     public string DanmakuStroke { get; set; } = "heavy";
+    public bool SubtitleEnabled { get; set; } = true;
+    public double SubtitleScale { get; set; } = 1.0;
+    public double SubtitleBgOpacity { get; set; } = 0.62;
     public double DefaultVolume { get; set; } = 0.85;
     public bool DefaultMuted { get; set; } = false;
     public double DefaultPlaybackRate { get; set; } = 1.0;

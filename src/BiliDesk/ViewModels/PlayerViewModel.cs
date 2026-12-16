@@ -117,6 +117,7 @@ public partial class PlayerViewModel : ObservableObject
     public event Action<long>? EpisodeChanging;
     public event Action? PlaybackSettingsChanged;
     public event Action<object>? DanmakuUpdated;
+    public event Action<object>? SubtitlesUpdated;
     public event Action<string, string>? LocalDanmakuAppended;
     public event Action<double>? SeekRequested;
     public event Action? FocusCommentBoxRequested;
@@ -970,11 +971,15 @@ public partial class PlayerViewModel : ObservableObject
         muted = settings.DefaultMuted,
         playbackRate = Math.Clamp(settings.DefaultPlaybackRate, 0.5, 2.0),
         danmakuEnabled = settings.DanmakuEnabled,
+        advancedDanmakuEnabled = settings.AdvancedDanmakuEnabled,
         danmakuOpacity = Math.Clamp(settings.DanmakuOpacity, 0.2, 1.0),
         danmakuScale = Math.Clamp(settings.DanmakuScale, 0.7, 1.4),
         danmakuSpeed = Math.Round(Math.Clamp(settings.DanmakuSpeed, 0.5, 2.0), 1),
         danmakuArea = Math.Clamp(settings.DanmakuAreaRatio, 0.2, 1.0),
         danmakuStroke = string.IsNullOrWhiteSpace(settings.DanmakuStroke) ? "heavy" : settings.DanmakuStroke,
+        subtitleEnabled = settings.SubtitleEnabled,
+        subtitleScale = Math.Round(Math.Clamp(settings.SubtitleScale, 0.7, 1.6), 1),
+        subtitleBgOpacity = Math.Round(Math.Clamp(settings.SubtitleBgOpacity, 0.0, 0.95), 2),
         autoPlayNext = settings.AutoPlayNext,
         autoPlayCountdownSeconds = settings.AutoPlayCountdownSeconds
     };
@@ -1230,7 +1235,10 @@ public partial class PlayerViewModel : ObservableObject
 
         if (reloadDanmaku)
         {
-            _ = LoadDanmakuAsync(CurrentPage.Cid, CurrentPage.DurationSeconds > 0 ? CurrentPage.DurationSeconds : Detail.DurationSeconds, ct);
+            var pageAid = Detail.IsBangumi && CurrentPage.Aid > 0 ? CurrentPage.Aid : Detail.Aid;
+            var pageBvid = Detail.IsBangumi && !string.IsNullOrWhiteSpace(CurrentPage.Bvid) ? CurrentPage.Bvid : Detail.Bvid;
+            _ = LoadDanmakuAsync(CurrentPage.Cid, CurrentPage.DurationSeconds > 0 ? CurrentPage.DurationSeconds : Detail.DurationSeconds, pageAid, ct);
+            _ = LoadSubtitlesAsync(pageAid, pageBvid, CurrentPage.Cid, ct);
         }
     }
 
@@ -1305,11 +1313,11 @@ public partial class PlayerViewModel : ObservableObject
         return lowerOrEqual > 0 ? lowerOrEqual : ids.First();
     }
 
-    private async Task LoadDanmakuAsync(long cid, int durationSec, CancellationToken ct)
+    private async Task LoadDanmakuAsync(long cid, int durationSec, long aid, CancellationToken ct)
     {
         try
         {
-            var items = await _api.GetDanmakuAsync(cid, durationSec, ct);
+            var items = await _api.GetDanmakuAsync(cid, durationSec, aid, ct);
             if (ct.IsCancellationRequested || CurrentPage?.Cid != cid) return;
 
             Application.Current?.Dispatcher.Invoke(() =>
@@ -1325,10 +1333,59 @@ public partial class PlayerViewModel : ObservableObject
                 m = d.Mode,
                 s = d.FontSize,
                 c = d.HexColor,
+                p = d.Pool,
                 text = d.Content
             }).ToArray();
 
             DanmakuUpdated?.Invoke(new { type = "danmaku", items = jsItems });
+        }
+        catch
+        {
+            // Non-fatal
+        }
+    }
+
+    private async Task LoadSubtitlesAsync(long aid, string bvid, long cid, CancellationToken ct)
+    {
+        try
+        {
+            var tracks = await _api.GetPlayerSubtitlesAsync(aid, bvid, cid, ct);
+            if (ct.IsCancellationRequested || CurrentPage?.Cid != cid) return;
+
+            var isLoggedIn = _userProvider()?.IsLogin == true;
+            var jsTracks = tracks.Select(t => new
+            {
+                id = t.Id > 0 ? t.Id.ToString() : t.Lan,
+                lan = t.Lan,
+                lanDoc = t.LanDoc,
+                subtitleUrl = t.SubtitleUrl,
+                isAi = t.IsAi
+            }).ToArray();
+
+            SubtitlesUpdated?.Invoke(new { type = "subtitles", tracks = jsTracks, isLoggedIn });
+        }
+        catch
+        {
+            // Non-fatal
+        }
+    }
+
+    public async Task SelectSubtitleTrackAsync(string trackId, string url)
+    {
+        var cid = CurrentPage?.Cid ?? 0;
+        if (cid <= 0 || string.IsNullOrWhiteSpace(url)) return;
+        try
+        {
+            var cues = await _api.GetSubtitleCuesAsync(url, _loadCts?.Token ?? CancellationToken.None);
+            if (CurrentPage?.Cid != cid) return;
+            var jsCues = cues.Select(c => new
+            {
+                from = c.From,
+                to = c.To,
+                location = c.Location,
+                content = c.Content
+            }).ToArray();
+            SubtitlesUpdated?.Invoke(new { type = "subtitleCues", trackId, cues = jsCues });
         }
         catch
         {
@@ -1697,6 +1754,26 @@ public partial class PlayerViewModel : ObservableObject
         if (root.TryGetProperty("danmakuEnabled", out var de) && de.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
             settings.DanmakuEnabled = de.GetBoolean();
+            changed = true;
+        }
+        if (root.TryGetProperty("advancedDanmakuEnabled", out var ade) && ade.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            settings.AdvancedDanmakuEnabled = ade.GetBoolean();
+            changed = true;
+        }
+        if (root.TryGetProperty("subtitleEnabled", out var se) && se.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            settings.SubtitleEnabled = se.GetBoolean();
+            changed = true;
+        }
+        if (root.TryGetProperty("subtitleScale", out var ss) && ss.ValueKind == JsonValueKind.Number)
+        {
+            settings.SubtitleScale = Math.Round(Math.Clamp(ss.GetDouble(), 0.7, 1.6), 1);
+            changed = true;
+        }
+        if (root.TryGetProperty("subtitleBgOpacity", out var sbo) && sbo.ValueKind == JsonValueKind.Number)
+        {
+            settings.SubtitleBgOpacity = Math.Round(Math.Clamp(sbo.GetDouble(), 0.0, 0.95), 2);
             changed = true;
         }
         if (root.TryGetProperty("danmakuOpacity", out var dop) && dop.ValueKind == JsonValueKind.Number)

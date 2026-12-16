@@ -5,6 +5,12 @@ const Backend = require('./backend.cjs')
 const storage = require('./storage.cjs')
 const { isBiliUrl, webLogin } = require('./auth.cjs')
 
+// Enable Chromium's Linux VA-API/GL hardware video decode when a DRM GPU node
+// is present, while keeping headless/CI environments untouched.
+if (process.platform === 'linux' && !process.env.BILIDESK_DISABLE_VAAPI && fs.existsSync('/dev/dri')) {
+  app.commandLine.appendSwitch('enable-features', 'AcceleratedVideoDecodeLinuxGL')
+}
+
 let win, backend, quitting = false
 let normal, fullscreen = false
 const mode = () => ({ mini: Boolean(normal), fullscreen })

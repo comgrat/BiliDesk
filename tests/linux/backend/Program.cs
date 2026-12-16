@@ -22,6 +22,10 @@ JsonElement Json(object? value) => JsonSerializer.SerializeToElement(value, json
 var defaults = Json(new AppSettings());
 Check(defaults.GetProperty("defaultVolume").GetDouble() == 0.85, "default volume");
 Check(defaults.GetProperty("autoPlayCountdownSeconds").GetInt32() == 5, "default autoplay countdown");
+Check(defaults.GetProperty("advancedDanmakuEnabled").GetBoolean(), "default advanced danmaku enabled");
+Check(defaults.GetProperty("subtitleEnabled").GetBoolean(), "default subtitle enabled");
+Check(Math.Abs(defaults.GetProperty("subtitleScale").GetDouble() - 1.0) < 0.001, "default subtitle scale");
+Check(Math.Abs(defaults.GetProperty("subtitleBgOpacity").GetDouble() - 0.62) < 0.001, "default subtitle bg opacity");
 async Task<JsonElement> Call(string method, object input) =>
     Json(await desk.InvokeAsync(method, Json(input), CancellationToken.None));
 
@@ -319,6 +323,106 @@ Check(collection.GetProperty("title").GetString() == "开发日志合集"
       && collection.GetProperty("sections")[0].GetProperty("episodes")[1].GetProperty("bvid").GetString() == "BV1xx411c7mD",
     "UGC season collection parsed cleanly");
 transport.GetResponse = null;
+
+// Verify DmWebViewReply specialDms + seg.so Mode 7/9 merging and CC/AI subtitles
+static byte[] Varint(ulong v)
+{
+    var list = new List<byte>();
+    do
+    {
+        byte b = (byte)(v & 0x7F);
+        v >>= 7;
+        if (v != 0) b |= 0x80;
+        list.Add(b);
+    } while (v != 0);
+    return list.ToArray();
+}
+static byte[] FieldBytes(int fn, ReadOnlySpan<byte> payload) =>
+    [.. Varint((ulong)((fn << 3) | 2)), .. Varint((ulong)payload.Length), .. payload];
+static byte[] FieldStr(int fn, string s) => FieldBytes(fn, System.Text.Encoding.UTF8.GetBytes(s));
+static byte[] FieldVarint(int fn, ulong v) => [.. Varint((ulong)(fn << 3)), .. Varint(v)];
+static byte[] EncodeElem(long id, int progressMs, int mode, int fontSize, uint color, string content, int weight = 5, int pool = 0) =>
+    FieldBytes(1, [
+        .. FieldVarint(1, (ulong)id),
+        .. FieldVarint(2, (ulong)progressMs),
+        .. FieldVarint(3, (ulong)mode),
+        .. FieldVarint(4, (ulong)fontSize),
+        .. FieldVarint(5, color),
+        .. FieldStr(7, content),
+        .. FieldVarint(9, (ulong)weight),
+        .. FieldVarint(11, (ulong)pool)
+    ]);
+
+var dmViewBytes = (byte[])[
+    .. FieldBytes(4, FieldVarint(2, 1)),
+    .. FieldStr(6, "http://i0.hdslb.com/bfs/dm/test-special.bin")
+];
+var segBytes = (byte[])[
+    .. EncodeElem(1001, 2000, 1, 25, 0xFFFFFF, "普通弹幕"),
+    .. EncodeElem(1002, 5000, 7, 32, 0xFF6600, """["0.5","0.5","1-0","3","高级定位弹幕","0","0","0.5","0.2","1000","0","true","黑体"]""", 9, 1)
+];
+var specialBytes = EncodeElem(2001, 3000, 9, 36, 0xFFFFFF, "def text t1 { content = \"BAS特效字幕\" x = 50% y = 50% }\nset t1 { alpha = 1 } 2s", 10, 2);
+
+transport.CustomHandler = req =>
+{
+    var url = req.RequestUri!.AbsoluteUri;
+    if (url.Contains("/x/v2/dm/web/view", StringComparison.Ordinal))
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(dmViewBytes) };
+    if (url.Contains("/x/v2/dm/web/seg.so", StringComparison.Ordinal))
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(segBytes) };
+    if (url == "https://i0.hdslb.com/bfs/dm/test-special.bin")
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(specialBytes) };
+    if (url.Contains("/x/web-interface/nav", StringComparison.Ordinal))
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"code":0,"data":{"wbi_img":{"img_url":"https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png","sub_url":"https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"}}}""")
+        };
+    if (url.Contains("/x/player/wbi/v2", StringComparison.Ordinal))
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"code":0,"data":{"subtitle":{"subtitles":[{"id":501,"lan":"zh-CN","lan_doc":"中文（中国）","subtitle_url":"//aisubtitle.hdslb.com/bfs/subtitle/manual.json","type":0,"ai_type":0},{"id":502,"lan":"ai-zh","lan_doc":"中文（自动生成）","subtitle_url":"https://aisubtitle.hdslb.com/bfs/ai_subtitle/ai.json","type":1,"ai_type":2},{"id":503,"lan":"evil","lan_doc":"Blocked","subtitle_url":"https://evil.example.com/sub.json","type":0}]}}}""")
+        };
+    if (url == "https://aisubtitle.hdslb.com/bfs/subtitle/manual.json")
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"body":[{"from":3.0,"to":5.0,"location":8,"content":"顶部注释"},{"from":0.5,"to":2.5,"location":2,"content":"第一句字幕"}]}""")
+        };
+    return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+};
+
+var dmMerged = await Call("GetDanmaku", new { aid = 11, cid = 62131, durationSeconds = 120 });
+Check(dmMerged.GetArrayLength() == 3
+      && dmMerged[0].GetProperty("mode").GetInt32() == 1
+      && dmMerged[1].GetProperty("mode").GetInt32() == 9
+      && dmMerged[1].GetProperty("pool").GetInt32() == 2
+      && dmMerged[1].GetProperty("displayContent").GetString() == "[BAS] BAS特效字幕"
+      && dmMerged[2].GetProperty("mode").GetInt32() == 7
+      && dmMerged[2].GetProperty("displayContent").GetString() == "[高级] 高级定位弹幕",
+    "GetDanmaku merges seg.so Mode 7 and specialDms Mode 9 BAS sorted by time with readable displayContent");
+
+var subTracks = await Call("GetPlayerSubtitles", new { aid = 11, bvid = "BV1GJ411x7h7", cid = 62131 });
+Check(subTracks.GetArrayLength() == 2
+      && subTracks[0].GetProperty("lan").GetString() == "zh-CN"
+      && !subTracks[0].GetProperty("isAi").GetBoolean()
+      && subTracks[0].GetProperty("subtitleUrl").GetString() == "https://aisubtitle.hdslb.com/bfs/subtitle/manual.json"
+      && subTracks[1].GetProperty("lan").GetString() == "ai-zh"
+      && subTracks[1].GetProperty("isAi").GetBoolean(),
+    "GetPlayerSubtitles normalizes protocol, marks AI tracks, and filters untrusted hosts");
+
+var subCues = await Call("GetSubtitleCues", new { url = "https://aisubtitle.hdslb.com/bfs/subtitle/manual.json" });
+Check(subCues.GetArrayLength() == 2
+      && subCues[0].GetProperty("content").GetString() == "第一句字幕"
+      && subCues[0].GetProperty("location").GetInt32() == 2
+      && subCues[1].GetProperty("content").GetString() == "顶部注释"
+      && subCues[1].GetProperty("location").GetInt32() == 8,
+    "GetSubtitleCues parses and sorts BCC cues with location");
+
+var callsBeforeBlockedSub = transport.Calls;
+var blockedSub = await Call("GetSubtitleCues", new { url = "https://evil.example.com/sub.json" });
+Check(blockedSub.GetArrayLength() == 0 && transport.Calls == callsBeforeBlockedSub,
+    "GetSubtitleCues rejects untrusted non-bilibili URLs without network call");
+
+transport.CustomHandler = null;
 api.ClearCookies();
 
 Console.WriteLine($"{passed} backend checks passed");

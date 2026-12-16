@@ -48,6 +48,7 @@ public partial class PlayerView : UserControl
             _boundVm.RelatedVideosUpdated -= OnRelatedVideosUpdated;
             _boundVm.OpenVideoRequested -= OnOpenVideoRequested;
             _boundVm.DanmakuUpdated -= OnDanmakuUpdated;
+            _boundVm.SubtitlesUpdated -= OnSubtitlesUpdated;
             _boundVm.LocalDanmakuAppended -= OnLocalDanmakuAppended;
             _boundVm.SeekRequested -= OnSeekRequested;
             _boundVm.FocusCommentBoxRequested -= OnFocusCommentBoxRequested;
@@ -68,6 +69,7 @@ public partial class PlayerView : UserControl
             _boundVm.RelatedVideosUpdated += OnRelatedVideosUpdated;
             _boundVm.OpenVideoRequested += OnOpenVideoRequested;
             _boundVm.DanmakuUpdated += OnDanmakuUpdated;
+            _boundVm.SubtitlesUpdated += OnSubtitlesUpdated;
             _boundVm.LocalDanmakuAppended += OnLocalDanmakuAppended;
             _boundVm.SeekRequested += OnSeekRequested;
             _boundVm.FocusCommentBoxRequested += OnFocusCommentBoxRequested;
@@ -93,6 +95,7 @@ public partial class PlayerView : UserControl
         PlayerHost.PlaybackEnded -= OnPlaybackEnded;
         PlayerHost.PlayVideoRequested -= OnPlayVideoRequested;
         PlayerHost.PlayNextRequested -= OnPlayNextRequested;
+        PlayerHost.SubtitleTrackRequested -= OnSubtitleTrackRequested;
         PlayerHost.PlayerSettingsChanged -= OnPlayerSettingsChanged;
 
         PlayerHost.QualityChangeRequested += OnQualityChangeRequested;
@@ -108,6 +111,7 @@ public partial class PlayerView : UserControl
         PlayerHost.PlaybackEnded += OnPlaybackEnded;
         PlayerHost.PlayVideoRequested += OnPlayVideoRequested;
         PlayerHost.PlayNextRequested += OnPlayNextRequested;
+        PlayerHost.SubtitleTrackRequested += OnSubtitleTrackRequested;
         PlayerHost.PlayerSettingsChanged += OnPlayerSettingsChanged;
     }
 
@@ -200,6 +204,7 @@ public partial class PlayerView : UserControl
     private void OnRelatedVideosUpdated(object payload) => PlayerHost.SendMessage(payload);
     private void OnOpenVideoRequested(string bvid, long? cid) => OnPlayVideoRequested(bvid, cid);
     private void OnDanmakuUpdated(object payload) => PlayerHost.SendMessage(payload);
+    private void OnSubtitlesUpdated(object payload) => PlayerHost.SendMessage(payload);
     private void OnLocalDanmakuAppended(string text, string color) => PlayerHost.AppendLocalDanmaku(text, color);
     private void OnSeekRequested(double seconds) => PlayerHost.SeekTo(seconds);
     private void OnFocusCommentBoxRequested() => _commentsModule.FocusCommentBox();
@@ -303,6 +308,14 @@ public partial class PlayerView : UserControl
     }
 
     private void OnPlayerSettingsChanged(System.Text.Json.JsonElement el) => _boundVm?.OnPlayerSettingsChanged(el);
+
+    private void OnSubtitleTrackRequested(string trackId, string url, string lan)
+    {
+        if (_boundVm is not null)
+        {
+            _ = _boundVm.SelectSubtitleTrackAsync(trackId, url);
+        }
+    }
 
     private void OwnerChip_Click(object sender, RoutedEventArgs e)
     {

@@ -117,11 +117,15 @@
           </select>
         </label>
         <label class="ui-switch"><input id="danmakuEnabled" type="checkbox"><span class="ui-switch-track"><span class="ui-switch-thumb"></span></span><span>默认开启 60fps Canvas 弹幕</span></label>
+        <label class="ui-switch"><input id="advancedDanmakuEnabled" type="checkbox"><span class="ui-switch-track"><span class="ui-switch-thumb"></span></span><span>渲染高级弹幕（Mode 7 定位动画 / Mode 9 BAS 特效弹幕）</span></label>
+        <label class="ui-switch"><input id="subtitleEnabled" type="checkbox"><span class="ui-switch-track"><span class="ui-switch-thumb"></span></span><span>默认开启视频 CC / AI 字幕（播放中可按 C 开关）</span></label>
         <label class="ui-switch"><input id="autoPlayNext" type="checkbox"><span class="ui-switch-track"><span class="ui-switch-thumb"></span></span><span>播完自动连播（优先分P / 合集内连播，再连播相关推荐）</span></label>
         <label>自动连播倒计时<input id="autoPlayCountdownSeconds" type="range" min="3" max="15" step="1"><output for="autoPlayCountdownSeconds"></output></label>
         <label>弹幕透明度<input id="danmakuOpacity" type="range" min="0.2" max="1" step="0.05"><output for="danmakuOpacity"></output></label>
         <label>弹幕字号缩放<input id="danmakuScale" type="range" min="0.7" max="1.4" step="0.1"><output for="danmakuScale"></output></label>
         <label>弹幕滚动速度<input id="danmakuSpeed" type="range" min="0.5" max="2" step="0.1"><output for="danmakuSpeed"></output></label>
+        <label>字幕字号缩放<input id="subtitleScale" type="range" min="0.7" max="1.6" step="0.1"><output for="subtitleScale"></output></label>
+        <label>字幕背景透明度<input id="subtitleBgOpacity" type="range" min="0" max="0.95" step="0.05"><output for="subtitleBgOpacity"></output></label>
       </section>
       <section>
         <h2>观看页模块布局（底栏 / 侧栏自定义）</h2>

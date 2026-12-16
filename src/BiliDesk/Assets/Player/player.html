@@ -12,6 +12,21 @@
     <video id="video" playsinline tabindex="-1"></video>
     <canvas id="danmakuCanvas"></canvas>
 
+    <!-- CC / AI Subtitle overlay -->
+    <div id="subtitleLayer" class="subtitle-layer hidden" aria-live="off">
+      <div id="subtitleTop" class="subtitle-group subtitle-top"></div>
+      <div id="subtitleBottom" class="subtitle-group subtitle-bottom"></div>
+    </div>
+
+    <!-- Hardware rendering & playback stats overlay (Shortcut: I) -->
+    <div id="statsPanel" class="stats-panel hidden" role="region" aria-label="显卡渲染与播放统计信息">
+      <div class="stats-head">
+        <span>显卡渲染与解码信息</span>
+        <button id="btnCloseStats" class="stats-close" type="button" title="关闭 (I)" aria-label="关闭统计信息">×</button>
+      </div>
+      <dl id="statsList" class="stats-list"></dl>
+    </div>
+
     <!-- Audio-only visual overlay -->
     <div id="audioOnlyOverlay" class="audio-only hidden">
       <img id="audioCover" class="audio-cover" alt="" />
@@ -98,9 +113,11 @@
         <div><dt>上一集</dt><dd>[ / Shift+P</dd></div>
         <div><dt>下一集</dt><dd>] / Shift+N</dd></div>
         <div><dt>开启 / 关闭弹幕</dt><dd>D</dd></div>
+        <div><dt>开启 / 关闭字幕</dt><dd>C</dd></div>
         <div><dt>发弹幕</dt><dd>/</dd></div>
         <div><dt>仅音频</dt><dd>A</dd></div>
         <div><dt>自动连播</dt><dd>L</dd></div>
+        <div><dt>显卡渲染 / 统计信息</dt><dd>I</dd></div>
         <div><dt>点赞 / 一键三连</dt><dd>Q / 长按 0.6 秒</dd></div>
         <div><dt>投 2 枚硬币并点赞</dt><dd>W</dd></div>
         <div><dt>收藏 / 分享</dt><dd>E / S</dd></div>
@@ -197,6 +214,13 @@
                 </label>
               </div>
               <div class="pop-row">
+                <span>高级弹幕 (定位 / BAS)</span>
+                <label class="ui-switch ui-switch-bare" title="渲染 Mode 7 高级定位与 Mode 9 BAS 特效弹幕">
+                  <input id="dmAdvancedEnabled" type="checkbox" checked />
+                  <span class="ui-switch-track"><span class="ui-switch-thumb"></span></span>
+                </label>
+              </div>
+              <div class="pop-row">
                 <span>弹幕透明度 <em id="dmOpacityVal" class="pop-val">85%</em></span>
                 <input id="dmOpacity" type="range" min="0.2" max="1" step="0.05" value="0.85" />
               </div>
@@ -223,6 +247,33 @@
                   <option value="0.65" selected>上半屏</option>
                   <option value="0.95">全屏</option>
                 </select>
+              </div>
+              <div class="pop-divider"></div>
+              <div class="pop-row">
+                <span>显卡渲染 / 硬解信息 (I)</span>
+                <button id="btnToggleStats" class="pop-mini-btn" type="button">查看</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- CC / AI Subtitles selector & style popover -->
+          <div id="subtitleAnchor" class="popover-anchor hide-in-live hide-in-mini">
+            <button id="btnSubtitle" class="pill-btn" type="button" title="字幕 (C)">字幕</button>
+            <div id="subtitlePopover" class="popover subtitle-popover hidden">
+              <div class="pop-section-head">
+                <span>字幕轨道</span>
+                <em id="subTrackCount" class="pop-val"></em>
+              </div>
+              <div id="subtitleTrackList" class="subtitle-track-list"></div>
+              <div id="subtitleEmptyHint" class="subtitle-empty hidden">当前视频暂无字幕</div>
+              <div class="pop-divider"></div>
+              <div class="pop-row">
+                <span>字幕字号 <em id="subScaleVal" class="pop-val">1.0x</em></span>
+                <input id="subScale" type="range" min="0.7" max="1.6" step="0.1" value="1.0" />
+              </div>
+              <div class="pop-row">
+                <span>背景透明度 <em id="subBgVal" class="pop-val">62%</em></span>
+                <input id="subBgOpacity" type="range" min="0" max="0.95" step="0.05" value="0.62" />
               </div>
             </div>
           </div>

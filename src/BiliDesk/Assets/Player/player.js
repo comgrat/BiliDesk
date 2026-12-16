@@ -57,6 +57,7 @@
   const btnDmSend = document.getElementById("btnDmSend");
   const danmakuPopover = document.getElementById("danmakuPopover");
   const dmEnabled = document.getElementById("dmEnabled");
+  const dmAdvancedEnabled = document.getElementById("dmAdvancedEnabled");
   const dmOpacity = document.getElementById("dmOpacity");
   const dmOpacityVal = document.getElementById("dmOpacityVal");
   const dmScale = document.getElementById("dmScale");
@@ -65,6 +66,24 @@
   const dmSpeedVal = document.getElementById("dmSpeedVal");
   const dmStroke = document.getElementById("dmStroke");
   const dmArea = document.getElementById("dmArea");
+  const btnToggleStats = document.getElementById("btnToggleStats");
+
+  const subtitleLayer = document.getElementById("subtitleLayer");
+  const subtitleTop = document.getElementById("subtitleTop");
+  const subtitleBottom = document.getElementById("subtitleBottom");
+  const btnSubtitle = document.getElementById("btnSubtitle");
+  const subtitlePopover = document.getElementById("subtitlePopover");
+  const subTrackCount = document.getElementById("subTrackCount");
+  const subtitleTrackList = document.getElementById("subtitleTrackList");
+  const subtitleEmptyHint = document.getElementById("subtitleEmptyHint");
+  const subScale = document.getElementById("subScale");
+  const subScaleVal = document.getElementById("subScaleVal");
+  const subBgOpacity = document.getElementById("subBgOpacity");
+  const subBgVal = document.getElementById("subBgVal");
+
+  const statsPanel = document.getElementById("statsPanel");
+  const statsList = document.getElementById("statsList");
+  const btnCloseStats = document.getElementById("btnCloseStats");
 
   const btnAudioOnly = document.getElementById("btnAudioOnly");
   const btnAutoPlay = document.getElementById("btnAutoPlay");
@@ -122,6 +141,7 @@
   let lastTimeTickSent = -1;
   let lastReportedVideoW = 0;
   let lastReportedVideoH = 0;
+  let activeStreamMeta = null;
 
   function postToHost(type, payload = {}) {
     if (window.chrome && window.chrome.webview) {
@@ -182,6 +202,7 @@
     return (
       shortcutHelp.open ||
       !danmakuPopover.classList.contains("hidden") ||
+      (subtitlePopover && !subtitlePopover.classList.contains("hidden")) ||
       !speedMenu.classList.contains("hidden") ||
       !qualityMenu.classList.contains("hidden") ||
       isTypingDanmaku ||
@@ -191,6 +212,7 @@
 
   function closeAllMenus() {
     danmakuPopover.classList.add("hidden");
+    if (subtitlePopover) subtitlePopover.classList.add("hidden");
     speedMenu.classList.add("hidden");
     qualityMenu.classList.add("hidden");
     stage.classList.remove("dm-pop-open");
@@ -201,16 +223,21 @@
     const w = stage.clientWidth;
     if (w <= 0) return;
     const episodes = !btnPrevEp.classList.contains("hidden");
-    // Reserve space for hour-long timestamps, a 1.25x speed label and
+    const subReserve = isLiveMode ? 0 : 56;
+    // Reserve space for hour-long timestamps, subtitle pill, a 1.25x speed label and
     // different system fonts on the two desktop hosts.
-    const isCompact = w < (episodes ? 914 : 834);
-    const isUltraCompact = w < (episodes ? 716 : 650);
-    const isNarrowFullscreen = isFullscreenMode && w < (episodes ? 1110 : 1040);
+    const isCompact = w < (episodes ? 914 : 834) + subReserve;
+    const isUltraCompact = w < (episodes ? 716 : 650) + subReserve;
+    const isNarrowFullscreen = isFullscreenMode && w < (episodes ? 1110 : 1040) + subReserve;
     stage.classList.toggle("compact-controls", isCompact);
     stage.classList.toggle("ultra-compact-controls", isUltraCompact);
     stage.classList.toggle("narrow-fullscreen", isNarrowFullscreen);
     if (!isCompact) {
       stage.classList.remove("dm-pop-open");
+    }
+    if (subtitleLayer) {
+      const basePx = clamp(Math.round(w * 0.023), 14, 30);
+      subtitleLayer.style.setProperty("--sub-base-size", `${basePx}px`);
     }
   }
 
@@ -835,6 +862,14 @@
         postToHost("streamExpired", { currentTime: video.currentTime || 0 });
       };
 
+      activeStreamMeta = {
+        codecId: vStream.codecId || 0,
+        codecs: vStream.codecs || "",
+        mimeType: vStream.mimeType || "video/mp4",
+        mode: "DASH"
+      };
+      probeActiveStreamDecode();
+
       const vTrack = new DashTrack(this.mediaSource, vStream, "video/mp4", video, onTrackDone, onStreamExpired);
       this.tracks.push(vTrack);
       if (aStream) {
@@ -1087,6 +1122,13 @@
       if (!chosen || !chosenMime) {
         throw new Error("当前直播间编码暂不兼容");
       }
+      activeStreamMeta = {
+        codecId: chosen.codec === "hevc" ? 12 : 7,
+        codecs: (chosenMime.match(/codecs="([^"]+)"/) || [])[1] || chosen.codec || "avc1",
+        mimeType: "video/mp4",
+        mode: "HLS-fMP4"
+      };
+      probeActiveStreamDecode();
 
       this.resolvedPlaylistUrl = chosen.rawUrl;
       this.mediaSource = new MediaSource();
@@ -1316,6 +1358,552 @@
 
   const DM_FONT_STACK = '"Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", sans-serif';
 
+  // ---- Advanced Danmaku Parsers (Mode 7 JSON & Mode 9 BAS, zero-eval) ----
+
+  function parseHexRgb(val, fallback = "#FFFFFF") {
+    if (typeof val === "number" && Number.isFinite(val)) {
+      return "#" + (val & 0xFFFFFF).toString(16).padStart(6, "0").toUpperCase();
+    }
+    if (typeof val === "string") {
+      const s = val.trim();
+      if (/^0x[0-9a-fA-F]{1,6}$/.test(s)) {
+        return "#" + parseInt(s, 16).toString(16).padStart(6, "0").toUpperCase();
+      }
+      if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toUpperCase();
+      if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+        return ("#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+      }
+      if (/^\d+$/.test(s)) {
+        return "#" + (parseInt(s, 10) & 0xFFFFFF).toString(16).padStart(6, "0").toUpperCase();
+      }
+    }
+    return fallback;
+  }
+
+  function hexToRgbTuple(hex) {
+    const clean = parseHexRgb(hex).slice(1);
+    return [
+      parseInt(clean.slice(0, 2), 16),
+      parseInt(clean.slice(2, 4), 16),
+      parseInt(clean.slice(4, 6), 16)
+    ];
+  }
+
+  function lerpColor(hexA, hexB, u) {
+    if (hexA === hexB) return hexA;
+    const a = hexToRgbTuple(hexA);
+    const b = hexToRgbTuple(hexB);
+    const r = Math.round(a[0] + (b[0] - a[0]) * u);
+    const g = Math.round(a[1] + (b[1] - a[1]) * u);
+    const bl = Math.round(a[2] + (b[2] - a[2]) * u);
+    return "#" + ((r << 16) | (g << 8) | bl).toString(16).padStart(6, "0").toUpperCase();
+  }
+
+  function parseMode7Path(pathStr) {
+    if (typeof pathStr !== "string" || !pathStr.trim()) return null;
+    const tokens = pathStr.match(/[MLCQZmlcqz]|-?\d*\.?\d+(?:e[+-]?\d+)?/g);
+    if (!tokens || tokens.length < 3) return null;
+    const pts = [];
+    let i = 0;
+    let cmd = "M";
+    let cx = 0;
+    let cy = 0;
+    const readNum = () => (i < tokens.length && !/^[A-Za-z]$/.test(tokens[i]) ? parseFloat(tokens[i++]) : NaN);
+
+    while (i < tokens.length) {
+      if (/^[A-Za-z]$/.test(tokens[i])) {
+        cmd = tokens[i++];
+        if (cmd === "Z" || cmd === "z") {
+          if (pts.length > 0) pts.push([pts[0][0], pts[0][1]]);
+          continue;
+        }
+      }
+      if (cmd === "M" || cmd === "L") {
+        const x = readNum();
+        const y = readNum();
+        if (!Number.isFinite(x) || !Number.isFinite(y)) break;
+        cx = x;
+        cy = y;
+        pts.push([cx, cy]);
+        if (cmd === "M") cmd = "L";
+      } else if (cmd === "m" || cmd === "l") {
+        const dx = readNum();
+        const dy = readNum();
+        if (!Number.isFinite(dx) || !Number.isFinite(dy)) break;
+        cx += dx;
+        cy += dy;
+        pts.push([cx, cy]);
+        if (cmd === "m") cmd = "l";
+      } else if (cmd === "Q" || cmd === "q") {
+        let x1 = readNum(), y1 = readNum(), x2 = readNum(), y2 = readNum();
+        if (!Number.isFinite(x2) || !Number.isFinite(y2)) break;
+        if (cmd === "q") { x1 += cx; y1 += cy; x2 += cx; y2 += cy; }
+        for (let s = 1; s <= 12; s++) {
+          const t = s / 12;
+          const it = 1 - t;
+          pts.push([it * it * cx + 2 * it * t * x1 + t * t * x2, it * it * cy + 2 * it * t * y1 + t * t * y2]);
+        }
+        cx = x2;
+        cy = y2;
+      } else if (cmd === "C" || cmd === "c") {
+        let x1 = readNum(), y1 = readNum(), x2 = readNum(), y2 = readNum(), x3 = readNum(), y3 = readNum();
+        if (!Number.isFinite(x3) || !Number.isFinite(y3)) break;
+        if (cmd === "c") { x1 += cx; y1 += cy; x2 += cx; y2 += cy; x3 += cx; y3 += cy; }
+        for (let s = 1; s <= 16; s++) {
+          const t = s / 16;
+          const it = 1 - t;
+          pts.push([
+            it * it * it * cx + 3 * it * it * t * x1 + 3 * it * t * t * x2 + t * t * t * x3,
+            it * it * it * cy + 3 * it * it * t * y1 + 3 * it * t * t * y2 + t * t * t * y3
+          ]);
+        }
+        cx = x3;
+        cy = y3;
+      } else {
+        i++;
+      }
+    }
+    if (pts.length < 2) return null;
+    const cum = [0];
+    let total = 0;
+    for (let k = 1; k < pts.length; k++) {
+      total += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+      cum.push(total);
+    }
+    return { pts, cum, total };
+  }
+
+  function sampleMode7Path(path, u) {
+    if (!path || path.pts.length === 0) return [0, 0];
+    if (path.total <= 0) return path.pts[0];
+    const dist = clamp(u, 0, 1) * path.total;
+    for (let k = 1; k < path.pts.length; k++) {
+      if (path.cum[k] >= dist) {
+        const seg = path.cum[k] - path.cum[k - 1];
+        const f = seg > 0 ? (dist - path.cum[k - 1]) / seg : 0;
+        return [
+          path.pts[k - 1][0] + (path.pts[k][0] - path.pts[k - 1][0]) * f,
+          path.pts[k - 1][1] + (path.pts[k][1] - path.pts[k - 1][1]) * f
+        ];
+      }
+    }
+    return path.pts[path.pts.length - 1];
+  }
+
+  function parseMode7Item(item) {
+    if (!item || typeof item.text !== "string") return null;
+    let arr;
+    try {
+      arr = JSON.parse(item.text);
+    } catch {
+      return null;
+    }
+    if (!Array.isArray(arr) || arr.length < 5) return null;
+
+    const startX = Number(arr[0]);
+    const startY = Number(arr[1]);
+    if (!Number.isFinite(startX) || !Number.isFinite(startY)) return null;
+
+    const alphaParts = String(arr[2] ?? "1-1").split("-");
+    const alphaStart = Number.isFinite(parseFloat(alphaParts[0])) ? clamp(parseFloat(alphaParts[0]), 0, 1) : 1;
+    const alphaEnd = alphaParts.length > 1 && Number.isFinite(parseFloat(alphaParts[1]))
+      ? clamp(parseFloat(alphaParts[1]), 0, 1) : alphaStart;
+
+    const lifetime = clamp(Number(arr[3]) || 4.0, 0.1, 60);
+    const rawText = String(arr[4] ?? "").replace(/\/n/g, "\n").replace(/\r\n/g, "\n");
+    if (!rawText) return null;
+    const lines = rawText.split("\n");
+
+    const rotateZ = Number(arr[5]) || 0;
+    const rotateY = Number(arr[6]) || 0;
+    const hasEndX = arr.length > 7 && arr[7] !== "" && arr[7] !== null && arr[7] !== undefined && Number.isFinite(Number(arr[7]));
+    const hasEndY = arr.length > 8 && arr[8] !== "" && arr[8] !== null && arr[8] !== undefined && Number.isFinite(Number(arr[8]));
+    const endX = hasEndX ? Number(arr[7]) : startX;
+    const endY = hasEndY ? Number(arr[8]) : startY;
+
+    const rawMoveDur = arr.length > 9 ? Number(arr[9]) : NaN;
+    const moveDuration = Number.isFinite(rawMoveDur) && rawMoveDur > 0 ? rawMoveDur / 1000 : lifetime;
+    const rawMoveDelay = arr.length > 10 ? Number(arr[10]) : 0;
+    const moveDelay = Number.isFinite(rawMoveDelay) && rawMoveDelay > 0 ? rawMoveDelay / 1000 : 0;
+
+    const outlineRaw = arr.length > 11 ? arr[11] : true;
+    const outline = !(outlineRaw === false || outlineRaw === 0 || outlineRaw === "0" || String(outlineRaw).toLowerCase() === "false");
+    const fontFamily = arr.length > 12 && arr[12] ? String(arr[12]).replace(/["']/g, "").trim() : "";
+    const linearRaw = arr.length > 13 ? arr[13] : true;
+    const linear = !(linearRaw === false || linearRaw === 0 || linearRaw === "0" || String(linearRaw).toLowerCase() === "false");
+    const path = arr.length > 14 && typeof arr[14] === "string" ? parseMode7Path(arr[14]) : null;
+
+    const relative = Math.abs(startX) <= 1 && Math.abs(startY) <= 1 && Math.abs(endX) <= 1 && Math.abs(endY) <= 1;
+
+    return {
+      t: Number(item.t) || 0,
+      endT: (Number(item.t) || 0) + lifetime,
+      lifetime,
+      startX,
+      startY,
+      endX,
+      endY,
+      relative,
+      alphaStart,
+      alphaEnd,
+      lines,
+      rotateZ,
+      rotateY,
+      moveDuration,
+      moveDelay,
+      outline,
+      fontFamily,
+      linear,
+      path,
+      rawSize: Number(item.s) || 25,
+      color: parseHexRgb(item.c || "#FFFFFF")
+    };
+  }
+
+  function parseBasTimeSec(raw) {
+    if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+    const s = String(raw || "").trim().toLowerCase();
+    if (!s) return 0;
+    const compound = s.match(/^(?:(\d+(?:\.\d+)?)m)?(?:(\d+(?:\.\d+)?)s)?(?:(\d+(?:\.\d+)?)ms)?$/);
+    if (compound && (compound[1] || compound[2] || compound[3])) {
+      return (parseFloat(compound[1] || "0") * 60) + parseFloat(compound[2] || "0") + (parseFloat(compound[3] || "0") / 1000);
+    }
+    const n = parseFloat(s);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function parseBasValue(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+      return s.slice(1, -1)
+        .replace(/\\n/g, "\n")
+        .replace(/\\"/g, '"')
+        .replace(/\\'/g, "'")
+        .replace(/\\\\/g, "\\");
+    }
+    if (/^-?\d+(?:\.\d+)?%$/.test(s)) {
+      return { unit: "%", value: parseFloat(s.slice(0, -1)) };
+    }
+    if (/^0x[0-9a-fA-F]{1,6}$/.test(s)) {
+      return parseHexRgb(s);
+    }
+    if (/^\d+(?:\.\d+)?(?:ms|s|m)$/.test(s)) {
+      return { unit: "time", value: parseBasTimeSec(s) };
+    }
+    if (s === "true") return 1;
+    if (s === "false") return 0;
+    const num = Number(s);
+    if (Number.isFinite(num)) return num;
+    return s;
+  }
+
+  function stripBasComments(src) {
+    let out = "";
+    let quote = null;
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (quote) {
+        out += ch;
+        if (ch === "\\" && i + 1 < src.length) {
+          out += src[++i];
+        } else if (ch === quote) {
+          quote = null;
+        }
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = ch;
+        out += ch;
+        continue;
+      }
+      if (ch === "#" || (ch === "/" && src[i + 1] === "/")) {
+        while (i < src.length && src[i] !== "\n") i++;
+        out += "\n";
+        continue;
+      }
+      out += ch;
+    }
+    return out;
+  }
+
+  function readBracedBlock(src, openIdx) {
+    let depth = 0;
+    let quote = null;
+    for (let i = openIdx; i < src.length; i++) {
+      const ch = src[i];
+      if (quote) {
+        if (ch === "\\" && i + 1 < src.length) i++;
+        else if (ch === quote) quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") { quote = ch; continue; }
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) return { body: src.slice(openIdx + 1, i), end: i };
+      }
+    }
+    return null;
+  }
+
+  function parseBasProps(body) {
+    const props = {};
+    let i = 0;
+    const len = body.length;
+    while (i < len) {
+      while (i < len && /[\s,;]/.test(body[i])) i++;
+      if (i >= len) break;
+      const keyStart = i;
+      while (i < len && /[A-Za-z0-9_]/.test(body[i])) i++;
+      const key = body.slice(keyStart, i).trim();
+      while (i < len && /\s/.test(body[i])) i++;
+      if (!key || body[i] !== "=") {
+        while (i < len && body[i] !== "\n" && body[i] !== ";") i++;
+        continue;
+      }
+      i++; // skip '='
+      while (i < len && /\s/.test(body[i])) i++;
+      if (i >= len) break;
+
+      let rawVal = "";
+      if (body[i] === '"' || body[i] === "'") {
+        const q = body[i];
+        const start = i++;
+        while (i < len) {
+          if (body[i] === "\\" && i + 1 < len) { i += 2; continue; }
+          if (body[i] === q) { i++; break; }
+          i++;
+        }
+        rawVal = body.slice(start, i);
+      } else {
+        const start = i;
+        while (i < len && !/[\r\n;,]/.test(body[i])) {
+          if (body[i] === "{") {
+            const nested = readBracedBlock(body, i);
+            if (nested) { i = nested.end + 1; break; }
+          }
+          i++;
+        }
+        rawVal = body.slice(start, i).trim();
+      }
+      props[key] = parseBasValue(rawVal);
+    }
+    return props;
+  }
+
+  function parseBasScript(item) {
+    if (!item || typeof item.text !== "string" || !item.text.trim()) return [];
+    const src = stripBasComments(item.text);
+    const objects = new Map();
+    const baseTime = Number(item.t) || 0;
+    let pos = 0;
+    const len = src.length;
+
+    const skipWs = () => { while (pos < len && /[\s;,]/.test(src[pos])) pos++; };
+    const readWord = () => {
+      skipWs();
+      const s = pos;
+      while (pos < len && /[A-Za-z0-9_-]/.test(src[pos])) pos++;
+      return src.slice(s, pos);
+    };
+
+    while (pos < len) {
+      skipWs();
+      if (pos >= len) break;
+      const kw = readWord();
+      if (kw === "def") {
+        const kind = readWord().toLowerCase();
+        const name = readWord();
+        skipWs();
+        if (pos < len && src[pos] === "{") {
+          const blk = readBracedBlock(src, pos);
+          if (!blk) break;
+          pos = blk.end + 1;
+          if (name && (kind === "text" || kind === "path" || kind === "button")) {
+            const props = parseBasProps(blk.body);
+            objects.set(name, {
+              kind,
+              name,
+              t: baseTime,
+              props,
+              tracks: [],
+              duration: props.duration?.unit === "time" ? props.duration.value
+                : (typeof props.duration === "number" && props.duration > 0 ? props.duration : 0)
+            });
+          }
+        }
+      } else if (kw === "set") {
+        let cursorSec = 0;
+        let stepGuard = 0;
+        while (stepGuard++ < 64) {
+          const targetName = readWord();
+          skipWs();
+          if (pos >= len || src[pos] !== "{") break;
+          const blk = readBracedBlock(src, pos);
+          if (!blk) break;
+          pos = blk.end + 1;
+          const props = parseBasProps(blk.body);
+
+          // Optional duration and optional easing: "1000ms" or "3s, linear"
+          skipWs();
+          const durStart = pos;
+          while (pos < len && /[0-9.a-zA-Z]/.test(src[pos])) pos++;
+          const durTok = src.slice(durStart, pos);
+          let durSec = 0;
+          if (/^\d+(?:\.\d+)?(?:ms|s|m)?$/i.test(durTok)) {
+            durSec = parseBasTimeSec(durTok);
+          } else {
+            pos = durStart;
+          }
+
+          let easing = "linear";
+          const saveAfterDur = pos;
+          while (pos < len && /[ \t]/.test(src[pos])) pos++;
+          if (src[pos] === ",") {
+            pos++;
+            while (pos < len && /[ \t]/.test(src[pos])) pos++;
+            const eStart = pos;
+            while (pos < len && /[A-Za-z0-9_-]/.test(src[pos])) pos++;
+            const eTok = src.slice(eStart, pos).toLowerCase();
+            if (eTok) easing = eTok;
+          } else {
+            pos = saveAfterDur;
+          }
+
+          const obj = objects.get(targetName);
+          if (obj) {
+            if (!obj._curTrack) {
+              obj._curTrack = [];
+              obj.tracks.push(obj._curTrack);
+            }
+            obj._curTrack.push({ startSec: cursorSec, durationSec: durSec, props, easing });
+          }
+          cursorSec += durSec;
+
+          const beforeThen = pos;
+          const nextWord = readWord();
+          if (nextWord === "then") {
+            const afterThen = readWord();
+            if (afterThen !== "set") {
+              pos = beforeThen;
+              break;
+            }
+            continue;
+          }
+          pos = beforeThen;
+          break;
+        }
+        for (const obj of objects.values()) delete obj._curTrack;
+      } else {
+        // Advance past unrecognized statement safely
+        if (pos < len && src[pos] === "{") {
+          const blk = readBracedBlock(src, pos);
+          pos = blk ? blk.end + 1 : len;
+        } else {
+          while (pos < len && src[pos] !== "\n" && src[pos] !== ";") pos++;
+          pos++;
+        }
+      }
+    }
+
+    const result = [];
+    for (const obj of objects.values()) {
+      let maxTrackEnd = 0;
+      for (const track of obj.tracks) {
+        if (track.length) {
+          const last = track[track.length - 1];
+          maxTrackEnd = Math.max(maxTrackEnd, last.startSec + last.durationSec);
+        }
+      }
+      const totalDur = clamp(obj.duration > 0 ? Math.max(obj.duration, maxTrackEnd) : (maxTrackEnd > 0 ? maxTrackEnd : 4.0), 0.1, 180);
+      obj.totalDuration = totalDur;
+      obj.endT = baseTime + totalDur;
+      if (obj.kind === "path" && typeof obj.props.d === "string" && typeof Path2D !== "undefined") {
+        try { obj.path2d = new Path2D(obj.props.d); } catch {}
+      }
+      result.push(obj);
+    }
+    return result;
+  }
+
+  function applyBasEasing(u, easing) {
+    const t = clamp(u, 0, 1);
+    if (easing === "ease-in") return t * t;
+    if (easing === "ease-out") return 1 - (1 - t) * (1 - t);
+    if (easing === "ease-in-out" || easing === "ease") return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    return t;
+  }
+
+  function resolveBasCoord(val, axisPx, refAxis = 682) {
+    if (val && typeof val === "object" && val.unit === "%") {
+      return (val.value / 100) * axisPx;
+    }
+    const n = Number(val);
+    if (!Number.isFinite(n)) return 0;
+    return n * (axisPx / refAxis);
+  }
+
+  function evalBasObject(obj, elapsed, w, h) {
+    const p = obj.props;
+    const state = {
+      content: typeof p.content === "string" ? p.content : (typeof p.text === "string" ? p.text : ""),
+      x: resolveBasCoord(p.x ?? 0, w, 682),
+      y: resolveBasCoord(p.y ?? 0, h, 438),
+      fontSize: p.fontSize && p.fontSize.unit === "%" ? (p.fontSize.value / 100) * w : Math.max(10, (Number(p.fontSize) || 25) * (w / 682)),
+      fontFamily: typeof p.fontFamily === "string" ? p.fontFamily.replace(/["']/g, "") : "",
+      alpha: p.alpha !== undefined ? clamp(Number(p.alpha), 0, 1) : 1,
+      color: parseHexRgb(p.color ?? p.textColor ?? "#FFFFFF"),
+      fillColor: parseHexRgb(p.fillColor ?? "#FFFFFF"),
+      fillAlpha: p.fillAlpha !== undefined ? clamp(Number(p.fillAlpha), 0, 1) : 1,
+      borderColor: parseHexRgb(p.borderColor ?? "#FFFFFF"),
+      borderAlpha: p.borderAlpha !== undefined ? clamp(Number(p.borderAlpha), 0, 1) : 1,
+      borderWidth: Number(p.borderWidth) || 0,
+      strokeWidth: Number(p.strokeWidth) || 0,
+      strokeColor: parseHexRgb(p.strokeColor ?? "#000000"),
+      textShadow: p.textShadow === undefined ? 1 : Number(p.textShadow),
+      bold: Number(p.bold) ? 1 : 0,
+      anchorX: Number.isFinite(Number(p.anchorX)) ? Number(p.anchorX) : 0,
+      anchorY: Number.isFinite(Number(p.anchorY)) ? Number(p.anchorY) : 0,
+      rotateX: Number(p.rotateX) || 0,
+      rotateY: Number(p.rotateY) || 0,
+      rotateZ: Number(p.rotateZ) || 0,
+      scale: Number.isFinite(Number(p.scale)) ? Number(p.scale) : 1,
+      zIndex: Number(p.zIndex) || 0
+    };
+
+    const resolveTargetVal = (key, raw) => {
+      if (key === "x") return resolveBasCoord(raw, w, 682);
+      if (key === "y") return resolveBasCoord(raw, h, 438);
+      if (key === "fontSize") return raw && raw.unit === "%" ? (raw.value / 100) * w : Math.max(10, (Number(raw) || 25) * (w / 682));
+      if (key === "color" || key === "textColor" || key === "strokeColor" || key === "fillColor" || key === "borderColor") return parseHexRgb(raw);
+      return raw;
+    };
+
+    for (const track of obj.tracks) {
+      for (const step of track) {
+        if (elapsed < step.startSec) break;
+        const finished = step.durationSec <= 0 || elapsed >= step.startSec + step.durationSec;
+        const u = finished ? 1 : applyBasEasing((elapsed - step.startSec) / step.durationSec, step.easing);
+        for (const [k, raw] of Object.entries(step.props)) {
+          const stateKey = k === "textColor" ? "color" : (k === "text" ? "content" : k);
+          if (!(stateKey in state)) continue;
+          const target = resolveTargetVal(stateKey, raw);
+          if (typeof state[stateKey] === "number" && typeof target === "number" && Number.isFinite(target)) {
+            state[stateKey] = state[stateKey] + (target - state[stateKey]) * u;
+          } else if (stateKey.toLowerCase().includes("color") && typeof target === "string") {
+            state[stateKey] = lerpColor(state[stateKey], target, u);
+          } else if (typeof target === "string" && (finished || u > 0)) {
+            state[stateKey] = target;
+          }
+        }
+        if (!finished) break;
+      }
+    }
+
+    return state;
+  }
+
   function isDarkHexColor(hex) {
     if (typeof hex !== "string") return false;
     const raw = hex.startsWith("#") ? hex.slice(1) : hex;
@@ -1356,14 +1944,19 @@
 
   const dmEngine = {
     enabled: true,
+    advancedEnabled: true,
     opacity: 0.85,
     scale: 1.0,
     speedScale: 1.0,
     areaRatio: 0.65,
     strokeMode: "heavy", // heavy | standard | shadow
     items: [],
+    mode7Items: [],
+    basItems: [],
+    mode8Count: 0,
     cursor: 0,
     activeScroll: [],
+    activeReverse: [],
     activeFixed: [],
     lastFrameMs: 0,
     viewW: 0,
@@ -1518,20 +2111,57 @@
       for (const d of this.activeScroll) {
         this.buildSprite(d);
       }
+      for (const d of this.activeReverse) {
+        this.buildSprite(d);
+      }
       for (const f of this.activeFixed) {
         this.buildSprite(f);
         if (w > 0) f.x = Math.max(10, (w - f.width) / 2);
       }
-      this.needsStaticRedraw = this.activeScroll.length > 0 || this.activeFixed.length > 0;
+      this.needsStaticRedraw = this.activeScroll.length > 0 || this.activeReverse.length > 0 || this.activeFixed.length > 0
+        || (this.advancedEnabled && (this.mode7Items.length > 0 || this.basItems.length > 0));
     },
 
     setItems(list) {
-      this.items = Array.isArray(list) ? list : [];
+      const raw = Array.isArray(list) ? list : [];
+      const normal = [];
+      const mode7 = [];
+      const bas = [];
+      let mode8 = 0;
+
+      for (const item of raw) {
+        if (!item) continue;
+        const m = Number(item.m) || 1;
+        if (m === 7) {
+          const parsed = parseMode7Item(item);
+          if (parsed) mode7.push(parsed);
+        } else if (m === 9) {
+          const parsedObjs = parseBasScript(item);
+          for (const obj of parsedObjs) bas.push(obj);
+        } else if (m === 8) {
+          mode8++;
+        } else if (item.text) {
+          normal.push(item);
+        }
+      }
+
+      normal.sort((a, b) => (a.t || 0) - (b.t || 0));
+      mode7.sort((a, b) => a.t - b.t);
+      bas.sort((a, b) => a.t - b.t);
+
+      this.items = normal;
+      this.mode7Items = mode7;
+      this.basItems = bas;
+      this.mode8Count = mode8;
       this.reset(video.currentTime || 0);
+      if (this.advancedEnabled && (mode7.length > 0 || bas.length > 0)) {
+        this.needsStaticRedraw = true;
+      }
     },
 
     reset(currentTime) {
       this.activeScroll = [];
+      this.activeReverse = [];
       this.activeFixed = [];
       // Binary search cursor to currentTime
       let lo = 0;
@@ -1543,6 +2173,9 @@
       }
       this.cursor = lo;
       this.clearCanvas();
+      if (this.advancedEnabled && (this.mode7Items.length > 0 || this.basItems.length > 0)) {
+        this.needsStaticRedraw = true;
+      }
     },
 
     resize() {
@@ -1567,7 +2200,8 @@
           for (const f of this.activeFixed) {
             f.x = Math.max(10, (w - f.width) / 2);
           }
-          this.needsStaticRedraw = this.activeScroll.length > 0 || this.activeFixed.length > 0;
+          this.needsStaticRedraw = this.activeScroll.length > 0 || this.activeReverse.length > 0 || this.activeFixed.length > 0
+            || (this.advancedEnabled && (this.mode7Items.length > 0 || this.basItems.length > 0));
         }
       }
     },
@@ -1610,8 +2244,9 @@
           blocked.push([f.y - pad, f.y + f.boxHeight + pad]);
         }
 
+        const bottomMargin = subtitleEngine.hasVisibleBottomCue ? 116 : 56;
         const y = isBottom
-          ? findFreeVerticalSlot(blocked, areaTop, h - 56, boxHeight, true)
+          ? findFreeVerticalSlot(blocked, areaTop, Math.max(areaTop + boxHeight, h - bottomMargin), boxHeight, true)
           : findFreeVerticalSlot(blocked, areaTop, areaBottom, boxHeight, false);
         if (y < 0) return;
 
@@ -1635,6 +2270,52 @@
         this.buildSprite(entry);
         entry.x = Math.max(10, (w - entry.width) / 2);
         this.activeFixed.push(entry);
+        return;
+      }
+
+      // Reverse scrolling danmaku (Mode 6: Left -> Right)
+      if (item.m === 6) {
+        const baseSpeed = (w + textWidth) / 8.5;
+        const speedScale = clamp(this.speedScale || 1.0, 0.5, 2.0);
+        const speed = baseSpeed * speedScale;
+        const spawnX = -textWidth - 10;
+        const blocked = [];
+        for (const d of this.activeReverse) {
+          const horizGap = Math.max(gapX, d.gapX);
+          let horizConflict = d.x - horizGap < 0;
+          if (!horizConflict) {
+            const prevSpeed = Math.max(1, (d.baseSpeed || d.speed) * speedScale);
+            const timePrevExit = (w - (d.x - horizGap)) / prevSpeed;
+            const timeNewReachRight = (w - spawnX) / Math.max(1, speed);
+            if (timeNewReachRight < timePrevExit) horizConflict = true;
+          }
+          if (horizConflict) {
+            const pad = Math.max(gapY, d.gapY);
+            blocked.push([d.y - pad, d.y + d.boxHeight + pad]);
+          }
+        }
+        const y = findFreeVerticalSlot(blocked, areaTop, areaBottom, boxHeight, false);
+        if (y < 0) return;
+        const entry = {
+          text: item.text,
+          rawSize,
+          color,
+          isDark,
+          fontSize,
+          fontStr,
+          strokePad,
+          boxHeight,
+          gapY,
+          gapX,
+          width: textWidth,
+          x: spawnX,
+          y,
+          baseSpeed,
+          speed,
+          isSelf: Boolean(item.self)
+        };
+        this.buildSprite(entry);
+        this.activeReverse.push(entry);
         return;
       }
 
@@ -1706,17 +2387,173 @@
       this.needsStaticRedraw = true;
     },
 
+    drawMode7Item(entry, elapsed, w, h) {
+      const u = clamp(elapsed / entry.lifetime, 0, 1);
+      const alpha = clamp(entry.alphaStart + (entry.alphaEnd - entry.alphaStart) * u, 0, 1);
+      if (alpha <= 0.005) return;
+
+      let m = 0;
+      if (elapsed > entry.moveDelay) {
+        const rawM = entry.moveDuration > 0 ? clamp((elapsed - entry.moveDelay) / entry.moveDuration, 0, 1) : 1;
+        m = entry.linear ? rawM : (1 - (1 - rawM) * (1 - rawM));
+      }
+
+      let x, y;
+      if (entry.path) {
+        const [px, py] = sampleMode7Path(entry.path, m);
+        x = entry.relative ? px * w : px * (w / 682);
+        y = entry.relative ? py * h : py * (h / 438);
+      } else {
+        const sx = entry.relative ? entry.startX * w : entry.startX * (w / 682);
+        const sy = entry.relative ? entry.startY * h : entry.startY * (h / 438);
+        const ex = entry.relative ? entry.endX * w : entry.endX * (w / 682);
+        const ey = entry.relative ? entry.endY * h : entry.endY * (h / 438);
+        x = sx + (ex - sx) * m;
+        y = sy + (ey - sy) * m;
+      }
+
+      const stageScale = clamp(h / 438, 0.55, 2.4);
+      const fontSize = Math.round(clamp(entry.rawSize * stageScale, 10, 160));
+      const family = entry.fontFamily ? `"${entry.fontFamily}", ${DM_FONT_STACK}` : DM_FONT_STACK;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(x, y);
+      if (entry.rotateZ) ctx.rotate((entry.rotateZ * Math.PI) / 180);
+      if (entry.rotateY) ctx.scale(Math.cos((entry.rotateY * Math.PI) / 180), 1);
+      ctx.font = `700 ${fontSize}px ${family}`;
+      ctx.textBaseline = "top";
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+
+      const lineHeight = fontSize * 1.18;
+      const strokeColor = isDarkHexColor(entry.color) ? "#FFFFFF" : "#000000";
+      for (let i = 0; i < entry.lines.length; i++) {
+        const line = entry.lines[i];
+        const ly = i * lineHeight;
+        if (entry.outline) {
+          ctx.lineWidth = Math.max(1.8, fontSize * 0.08);
+          ctx.strokeStyle = strokeColor;
+          ctx.strokeText(line, 0, ly);
+        }
+        ctx.fillStyle = entry.color;
+        ctx.fillText(line, 0, ly);
+      }
+      ctx.restore();
+    },
+
+    drawBasItem(obj, elapsed, w, h) {
+      const s = evalBasObject(obj, elapsed, w, h);
+      const alpha = clamp(s.alpha, 0, 1);
+      if (alpha <= 0.005) return;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(s.x, s.y);
+      if (s.rotateZ) ctx.rotate((s.rotateZ * Math.PI) / 180);
+      const scaleX = s.scale * (s.rotateY ? Math.cos((s.rotateY * Math.PI) / 180) : 1);
+      const scaleY = s.scale * (s.rotateX ? Math.cos((s.rotateX * Math.PI) / 180) : 1);
+      if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
+
+      if (obj.kind === "path" && obj.path2d) {
+        if (s.fillAlpha > 0) {
+          ctx.save();
+          ctx.globalAlpha = alpha * s.fillAlpha;
+          ctx.fillStyle = s.fillColor;
+          ctx.fill(obj.path2d);
+          ctx.restore();
+        }
+        if (s.borderWidth > 0 && s.borderAlpha > 0) {
+          ctx.save();
+          ctx.globalAlpha = alpha * s.borderAlpha;
+          ctx.strokeStyle = s.borderColor;
+          ctx.lineWidth = s.borderWidth;
+          ctx.stroke(obj.path2d);
+          ctx.restore();
+        }
+        ctx.restore();
+        return;
+      }
+
+      const content = s.content;
+      if (!content) {
+        ctx.restore();
+        return;
+      }
+
+      const fontSize = clamp(s.fontSize, 10, 180);
+      const family = s.fontFamily ? `"${s.fontFamily}", ${DM_FONT_STACK}` : DM_FONT_STACK;
+      const weight = s.bold ? "700" : "500";
+      ctx.font = `${weight} ${fontSize}px ${family}`;
+      ctx.textBaseline = "top";
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+
+      const lines = content.split("\n");
+      const lineHeight = fontSize * 1.22;
+      let maxW = 0;
+      for (const l of lines) maxW = Math.max(maxW, ctx.measureText(l).width);
+      const totalH = lines.length * lineHeight;
+
+      if (obj.kind === "button") {
+        const padX = Math.max(10, fontSize * 0.55);
+        const padY = Math.max(5, fontSize * 0.28);
+        const bw = maxW + padX * 2;
+        const bh = totalH + padY * 2;
+        const ox = -s.anchorX * bw;
+        const oy = -s.anchorY * bh;
+        ctx.fillStyle = s.fillColor;
+        ctx.globalAlpha = alpha * clamp(s.fillAlpha, 0.25, 1);
+        if (ctx.roundRect) {
+          ctx.beginPath();
+          ctx.roundRect(ox, oy, bw, bh, 8);
+          ctx.fill();
+        } else {
+          ctx.fillRect(ox, oy, bw, bh);
+        }
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = s.color;
+        for (let i = 0; i < lines.length; i++) {
+          ctx.fillText(lines[i], ox + padX, oy + padY + i * lineHeight);
+        }
+        ctx.restore();
+        return;
+      }
+
+      const ox = -s.anchorX * maxW;
+      const oy = -s.anchorY * totalH;
+      if (s.textShadow) {
+        ctx.shadowColor = "rgba(0, 0, 0, 0.72)";
+        ctx.shadowBlur = Math.max(2, fontSize * 0.1);
+        ctx.shadowOffsetX = 1;
+        ctx.shadowOffsetY = 1;
+      }
+      for (let i = 0; i < lines.length; i++) {
+        const ly = oy + i * lineHeight;
+        if (s.strokeWidth > 0) {
+          ctx.lineWidth = Math.max(1, s.strokeWidth * 2);
+          ctx.strokeStyle = s.strokeColor;
+          ctx.strokeText(lines[i], ox, ly);
+        }
+        ctx.fillStyle = s.color;
+        ctx.fillText(lines[i], ox, ly);
+      }
+      ctx.restore();
+    },
+
     tick(nowMs) {
       requestAnimationFrame((t) => this.tick(t));
       const dt = this.lastFrameMs ? Math.min(0.1, (nowMs - this.lastFrameMs) / 1000) : 0.016;
       this.lastFrameMs = nowMs;
+
+      const cur = video.currentTime || 0;
+      subtitleEngine.renderAt(cur);
 
       if (!this.enabled || audioOnlyMode) {
         this.clearCanvas();
         return;
       }
 
-      const cur = video.currentTime || 0;
       const playing = !video.paused && !video.ended;
 
       if (playing) {
@@ -1731,7 +2568,24 @@
         }
       }
 
-      const hasItems = this.activeScroll.length > 0 || this.activeFixed.length > 0;
+      // Collect deterministic active Mode 7 & Mode 9 BAS advanced danmaku at current timestamp
+      const activeMode7 = [];
+      const activeBas = [];
+      if (this.advancedEnabled) {
+        for (let i = 0; i < this.mode7Items.length; i++) {
+          const m7 = this.mode7Items[i];
+          if (m7.t > cur) break;
+          if (m7.endT >= cur) activeMode7.push(m7);
+        }
+        for (let i = 0; i < this.basItems.length; i++) {
+          const b = this.basItems[i];
+          if (b.t > cur) break;
+          if (b.endT >= cur) activeBas.push(b);
+        }
+      }
+
+      const hasItems = this.activeScroll.length > 0 || this.activeReverse.length > 0 || this.activeFixed.length > 0
+        || activeMode7.length > 0 || activeBas.length > 0;
       if (!hasItems) {
         this.clearCanvas();
         return;
@@ -1744,7 +2598,9 @@
       this.needsStaticRedraw = false;
 
       if (this.viewW <= 0 || this.viewH <= 0) this.resize();
-      ctx.clearRect(0, 0, this.viewW, this.viewH);
+      const w = this.viewW || stage.clientWidth;
+      const h = this.viewH || stage.clientHeight;
+      ctx.clearRect(0, 0, w, h);
 
       const speedScale = clamp(this.speedScale || 1.0, 0.5, 2.0);
       for (let i = this.activeScroll.length - 1; i >= 0; i--) {
@@ -1752,6 +2608,16 @@
         if (playing) d.x -= (d.baseSpeed || d.speed) * speedScale * dt * (video.playbackRate || 1);
         if (d.x + d.width < -16) {
           this.activeScroll.splice(i, 1);
+          continue;
+        }
+        this.drawItem(d);
+      }
+
+      for (let i = this.activeReverse.length - 1; i >= 0; i--) {
+        const d = this.activeReverse[i];
+        if (playing) d.x += (d.baseSpeed || d.speed) * speedScale * dt * (video.playbackRate || 1);
+        if (d.x > w + 16) {
+          this.activeReverse.splice(i, 1);
           continue;
         }
         this.drawItem(d);
@@ -1767,9 +2633,403 @@
         this.drawItem(f);
       }
 
-      this.canvasHasContent = this.activeScroll.length > 0 || this.activeFixed.length > 0;
+      for (let i = 0; i < activeMode7.length; i++) {
+        this.drawMode7Item(activeMode7[i], cur - activeMode7[i].t, w, h);
+      }
+
+      if (activeBas.length > 1) {
+        activeBas.sort((a, b) => (Number(a.props.zIndex) || 0) - (Number(b.props.zIndex) || 0));
+      }
+      for (let i = 0; i < activeBas.length; i++) {
+        this.drawBasItem(activeBas[i], cur - activeBas[i].t, w, h);
+      }
+
+      this.canvasHasContent = this.activeScroll.length > 0 || this.activeReverse.length > 0 || this.activeFixed.length > 0
+        || activeMode7.length > 0 || activeBas.length > 0;
     }
   };
+
+  // =========================================================================
+  // 2B. CC / AI Subtitle Engine & Hardware Rendering Stats Panel
+  // =========================================================================
+
+  const subtitleEngine = {
+    enabled: true,
+    scale: 1.0,
+    bgOpacity: 0.62,
+    tracks: [],
+    isLoggedIn: false,
+    activeTrackKey: null,
+    lastSelectedTrackKey: null,
+    cueCache: new Map(),
+    activeCues: [],
+    lastRenderSignature: "",
+    hasVisibleBottomCue: false,
+
+    trackKey(track) {
+      if (!track) return "";
+      return String(track.id || track.lan || track.subtitleUrl || "");
+    },
+
+    applyStyle() {
+      if (!subtitleLayer) return;
+      subtitleLayer.style.setProperty("--sub-scale", String(clamp(this.scale, 0.7, 1.6)));
+      subtitleLayer.style.setProperty("--sub-bg-alpha", String(clamp(this.bgOpacity, 0, 0.95)));
+      if (subScale) subScale.value = String(this.scale);
+      if (subScaleVal) subScaleVal.textContent = `${Number(this.scale).toFixed(1)}x`;
+      if (subBgOpacity) subBgOpacity.value = String(this.bgOpacity);
+      if (subBgVal) subBgVal.textContent = `${Math.round(this.bgOpacity * 100)}%`;
+    },
+
+    clear() {
+      this.tracks = [];
+      this.activeTrackKey = null;
+      this.activeCues = [];
+      this.cueCache.clear();
+      this.lastRenderSignature = "";
+      this.hasVisibleBottomCue = false;
+      if (subtitleTop) subtitleTop.textContent = "";
+      if (subtitleBottom) subtitleBottom.textContent = "";
+      if (subtitleLayer) subtitleLayer.classList.add("hidden");
+      this.renderTrackMenu();
+    },
+
+    pickPreferredTrack(tracks) {
+      if (!Array.isArray(tracks) || tracks.length === 0) return null;
+      if (this.lastSelectedTrackKey) {
+        const prev = tracks.find((t) => this.trackKey(t) === this.lastSelectedTrackKey || t.lan === this.lastSelectedTrackKey);
+        if (prev) return prev;
+      }
+      const manualZh = tracks.find((t) => !t.isAi && /^zh(?:[-_]|$)/i.test(t.lan || ""));
+      if (manualZh) return manualZh;
+      const aiZh = tracks.find((t) => /^ai-zh/i.test(t.lan || ""));
+      if (aiZh) return aiZh;
+      return tracks[0];
+    },
+
+    setTracks(tracks, isLoggedIn = false) {
+      this.tracks = Array.isArray(tracks) ? tracks.filter((t) => t && t.subtitleUrl) : [];
+      this.isLoggedIn = Boolean(isLoggedIn);
+      this.cueCache.clear();
+      this.activeCues = [];
+      this.activeTrackKey = null;
+      this.lastRenderSignature = "";
+      this.hasVisibleBottomCue = false;
+      if (subtitleTop) subtitleTop.textContent = "";
+      if (subtitleBottom) subtitleBottom.textContent = "";
+
+      if (this.tracks.length > 0 && this.enabled) {
+        const chosen = this.pickPreferredTrack(this.tracks);
+        if (chosen) {
+          this.selectTrack(chosen, { persist: false, showToast: false });
+          return;
+        }
+      }
+      this.renderTrackMenu();
+      this.renderAt(video.currentTime || 0, true);
+    },
+
+    selectTrack(track, { persist = true, showToast = false } = {}) {
+      if (!track) {
+        this.activeTrackKey = null;
+        this.activeCues = [];
+        this.enabled = false;
+        this.renderTrackMenu();
+        this.renderAt(video.currentTime || 0, true);
+        if (persist) postToHost("settingsChanged", { subtitleEnabled: false });
+        if (showToast) showOsd("字幕：关");
+        return;
+      }
+
+      const key = this.trackKey(track);
+      this.activeTrackKey = key;
+      this.lastSelectedTrackKey = track.lan || key;
+      this.enabled = true;
+      if (persist) postToHost("settingsChanged", { subtitleEnabled: true });
+      if (showToast) showOsd(`字幕：${track.lanDoc || track.lan || "已开启"}`);
+
+      if (this.cueCache.has(key)) {
+        this.activeCues = this.cueCache.get(key) || [];
+        this.renderTrackMenu();
+        this.renderAt(video.currentTime || 0, true);
+        return;
+      }
+
+      this.activeCues = [];
+      this.renderTrackMenu();
+      this.renderAt(video.currentTime || 0, true);
+      postToHost("selectSubtitle", {
+        trackId: key,
+        url: track.subtitleUrl,
+        lan: track.lan || ""
+      });
+    },
+
+    setCues(trackId, cues) {
+      const key = String(trackId || "");
+      const list = Array.isArray(cues) ? cues : [];
+      if (key) this.cueCache.set(key, list);
+      if (this.activeTrackKey === key) {
+        this.activeCues = list;
+        this.renderAt(video.currentTime || 0, true);
+      }
+    },
+
+    toggle(showToast = true) {
+      if (isLiveMode) return;
+      if (this.tracks.length === 0) {
+        if (showToast) showOsd(this.isLoggedIn ? "当前视频暂无字幕" : "当前视频暂无字幕（AI 字幕需登录获取）");
+        return;
+      }
+      if (this.activeTrackKey) {
+        this.selectTrack(null, { persist: true, showToast });
+      } else {
+        const chosen = this.pickPreferredTrack(this.tracks);
+        if (chosen) this.selectTrack(chosen, { persist: true, showToast });
+      }
+    },
+
+    activeTrackLabel() {
+      if (!this.tracks.length) return "当前视频无字幕";
+      if (!this.activeTrackKey) return "已关闭";
+      const t = this.tracks.find((x) => this.trackKey(x) === this.activeTrackKey);
+      return t ? `${t.lanDoc || t.lan}${t.isAi ? " (AI)" : ""}` : "已开启";
+    },
+
+    renderTrackMenu() {
+      if (btnSubtitle) {
+        const active = Boolean(this.activeTrackKey) && this.tracks.length > 0;
+        btnSubtitle.classList.toggle("active", active);
+        btnSubtitle.title = this.tracks.length > 0
+          ? `字幕：${this.activeTrackLabel()} (C)`
+          : "字幕：当前视频暂无字幕 (C)";
+      }
+      if (subTrackCount) {
+        subTrackCount.textContent = this.tracks.length ? `${this.tracks.length} 轨` : "无";
+      }
+      if (!subtitleTrackList) return;
+      subtitleTrackList.textContent = "";
+
+      if (this.tracks.length === 0) {
+        if (subtitleEmptyHint) {
+          subtitleEmptyHint.textContent = this.isLoggedIn
+            ? "当前视频暂无 CC 或 AI 字幕"
+            : "当前视频暂无可用字幕（部分 AI 自动字幕需登录 B 站账号后获取）";
+          subtitleEmptyHint.classList.remove("hidden");
+        }
+        return;
+      }
+
+      if (subtitleEmptyHint) subtitleEmptyHint.classList.add("hidden");
+
+      const offBtn = document.createElement("button");
+      offBtn.type = "button";
+      offBtn.className = "sub-track-item" + (!this.activeTrackKey ? " active" : "");
+      offBtn.textContent = "关闭字幕";
+      offBtn.addEventListener("click", () => {
+        this.selectTrack(null, { persist: true, showToast: true });
+        closeAllMenus();
+      });
+      subtitleTrackList.appendChild(offBtn);
+
+      for (const track of this.tracks) {
+        const key = this.trackKey(track);
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "sub-track-item" + (this.activeTrackKey === key ? " active" : "");
+        const label = document.createElement("span");
+        label.textContent = track.lanDoc || track.lan || "字幕";
+        btn.appendChild(label);
+        if (track.isAi) {
+          const badge = document.createElement("span");
+          badge.className = "sub-ai-badge";
+          badge.textContent = "AI";
+          btn.appendChild(badge);
+        }
+        btn.addEventListener("click", () => {
+          this.selectTrack(track, { persist: true, showToast: true });
+          closeAllMenus();
+        });
+        subtitleTrackList.appendChild(btn);
+      }
+    },
+
+    renderAt(currentTime, force = false) {
+      if (!subtitleLayer || !subtitleTop || !subtitleBottom) return;
+      if (isLiveMode || audioOnlyMode || !this.activeTrackKey || this.activeCues.length === 0) {
+        if (force || this.lastRenderSignature !== "") {
+          this.lastRenderSignature = "";
+          this.hasVisibleBottomCue = false;
+          subtitleTop.textContent = "";
+          subtitleBottom.textContent = "";
+          subtitleLayer.classList.add("hidden");
+        }
+        return;
+      }
+
+      const topLines = [];
+      const bottomLines = [];
+      for (let i = 0; i < this.activeCues.length; i++) {
+        const c = this.activeCues[i];
+        if (c.from > currentTime) break;
+        if (c.to >= currentTime) {
+          if (c.location >= 7 && c.location <= 9) topLines.push(c.content);
+          else bottomLines.push(c.content);
+        }
+      }
+
+      const sig = topLines.join("\u0001") + "\u0002" + bottomLines.join("\u0001");
+      if (!force && sig === this.lastRenderSignature) return;
+      this.lastRenderSignature = sig;
+      this.hasVisibleBottomCue = bottomLines.length > 0;
+
+      if (topLines.length === 0 && bottomLines.length === 0) {
+        subtitleTop.textContent = "";
+        subtitleBottom.textContent = "";
+        subtitleLayer.classList.add("hidden");
+        return;
+      }
+
+      subtitleTop.textContent = "";
+      for (const text of topLines) {
+        const div = document.createElement("div");
+        div.className = "subtitle-cue";
+        div.textContent = text;
+        subtitleTop.appendChild(div);
+      }
+      subtitleBottom.textContent = "";
+      for (const text of bottomLines) {
+        const div = document.createElement("div");
+        div.className = "subtitle-cue";
+        div.textContent = text;
+        subtitleBottom.appendChild(div);
+      }
+      subtitleLayer.classList.remove("hidden");
+    }
+  };
+
+  let cachedGpuRenderer = null;
+  let cachedDecodeStatus = "检测中...";
+  let statsTimer = null;
+
+  function detectGpuRenderer() {
+    if (cachedGpuRenderer !== null) return cachedGpuRenderer;
+    try {
+      const c = document.createElement("canvas");
+      const gl = c.getContext("webgl2") || c.getContext("webgl");
+      if (gl) {
+        const ext = gl.getExtension("WEBGL_debug_renderer_info");
+        const raw = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+        cachedGpuRenderer = String(raw || "未知渲染器");
+        try { gl.getExtension("WEBGL_lose_context")?.loseContext(); } catch {}
+      } else {
+        cachedGpuRenderer = "软件渲染 / WebGL 不可用";
+      }
+    } catch {
+      cachedGpuRenderer = "无法检测";
+    }
+    return cachedGpuRenderer;
+  }
+
+  function isSoftwareGpuRenderer(name) {
+    return /SwiftShader|Microsoft Basic Render|llvmpipe|Software/i.test(name || "");
+  }
+
+  function formatCodecName(meta) {
+    if (!meta) return "待加载";
+    const id = meta.codecId;
+    const raw = meta.codecs || "";
+    const label = id === 13 || /^av01/i.test(raw) ? "AV1"
+      : id === 12 || /^(hev1|hvc1)/i.test(raw) ? "H.265 (HEVC)"
+      : "H.264 (AVC)";
+    return raw ? `${label} (${raw})` : label;
+  }
+
+  async function probeActiveStreamDecode() {
+    if (!activeStreamMeta || !navigator.mediaCapabilities?.decodingInfo) {
+      cachedDecodeStatus = "跟随浏览器/显卡默认硬解";
+      return;
+    }
+    const ct = activeStreamMeta.codecs
+      ? `${activeStreamMeta.mimeType || "video/mp4"}; codecs="${activeStreamMeta.codecs}"`
+      : (activeStreamMeta.mimeType || "video/mp4");
+    try {
+      const info = await navigator.mediaCapabilities.decodingInfo({
+        type: "media-source",
+        video: {
+          contentType: ct,
+          width: video.videoWidth || 1920,
+          height: video.videoHeight || 1080,
+          bitrate: 8000000,
+          framerate: 60
+        }
+      });
+      if (!info.supported) cachedDecodeStatus = "浏览器报告不支持此流";
+      else if (info.powerEfficient) cachedDecodeStatus = "GPU 硬件解码（高效）";
+      else cachedDecodeStatus = "常规解码（可能为 CPU 软解）";
+    } catch {
+      cachedDecodeStatus = "跟随浏览器/显卡默认硬解";
+    }
+    if (statsPanel && !statsPanel.classList.contains("hidden")) renderStatsPanel();
+  }
+
+  function renderStatsPanel() {
+    if (!statsList) return;
+    const gpu = detectGpuRenderer();
+    const hwGpu = !isSoftwareGpuRenderer(gpu);
+    const q = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
+    const decoded = q ? q.totalVideoFrames : 0;
+    const dropped = q ? q.droppedVideoFrames : 0;
+    const vw = video.videoWidth || 0;
+    const vh = video.videoHeight || 0;
+    const rows = [
+      ["GPU 渲染", gpu, hwGpu ? "stats-ok" : "stats-warn"],
+      ["视频解码", cachedDecodeStatus, cachedDecodeStatus.includes("硬件") ? "stats-ok" : ""],
+      ["视频编码", formatCodecName(activeStreamMeta), ""],
+      ["画面分辨率", vw > 0 ? `${vw} × ${vh} · ${activeStreamMeta?.mode || "HTML5"}` : "加载中", ""],
+      ["帧渲染质量", `已解码 ${decoded} 帧 / 丢帧 ${dropped}`, dropped > 20 ? "stats-warn" : ""],
+      ["弹幕装填", `普通 ${dmEngine.items.length} · 高级 ${dmEngine.mode7Items.length} · BAS ${dmEngine.basItems.length}`, ""],
+      ["字幕状态", subtitleEngine.activeTrackLabel(), ""]
+    ];
+    statsList.textContent = "";
+    for (const [label, value, cls] of rows) {
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      if (cls) dd.className = cls;
+      statsList.append(dt, dd);
+    }
+  }
+
+  function toggleStatsPanel(forceOpen = null) {
+    if (!statsPanel) return;
+    const willOpen = forceOpen === null ? statsPanel.classList.contains("hidden") : Boolean(forceOpen);
+    statsPanel.classList.toggle("hidden", !willOpen);
+    clearInterval(statsTimer);
+    statsTimer = null;
+    if (willOpen) {
+      probeActiveStreamDecode();
+      renderStatsPanel();
+      statsTimer = setInterval(renderStatsPanel, 600);
+    }
+  }
+
+  if (btnCloseStats) {
+    btnCloseStats.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleStatsPanel(false);
+    });
+  }
+  if (btnToggleStats) {
+    btnToggleStats.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeAllMenus();
+      toggleStatsPanel(true);
+    });
+  }
+
+  subtitleEngine.applyStyle();
 
   dmEngine.syncOpacity();
 
@@ -2050,6 +3310,46 @@
       needRebuild = true;
     }
 
+    if (typeof s.advancedDanmakuEnabled === "boolean") {
+      dmEngine.advancedEnabled = s.advancedDanmakuEnabled;
+      if (dmAdvancedEnabled) dmAdvancedEnabled.checked = dmEngine.advancedEnabled;
+      dmEngine.needsStaticRedraw = true;
+    } else if (isInitialLoad) {
+      dmEngine.advancedEnabled = true;
+      if (dmAdvancedEnabled) dmAdvancedEnabled.checked = true;
+    }
+
+    if (typeof s.subtitleEnabled === "boolean") {
+      const prevSubEnabled = subtitleEngine.enabled;
+      subtitleEngine.enabled = s.subtitleEnabled;
+      if (!isInitialLoad && prevSubEnabled !== s.subtitleEnabled && subtitleEngine.tracks.length > 0) {
+        if (s.subtitleEnabled && !subtitleEngine.activeTrackKey) {
+          const chosen = subtitleEngine.pickPreferredTrack(subtitleEngine.tracks);
+          if (chosen) subtitleEngine.selectTrack(chosen, { persist: false, showToast: false });
+        } else if (!s.subtitleEnabled && subtitleEngine.activeTrackKey) {
+          subtitleEngine.selectTrack(null, { persist: false, showToast: false });
+        }
+      }
+    } else if (isInitialLoad) {
+      subtitleEngine.enabled = true;
+    }
+
+    if (typeof s.subtitleScale === "number" && Number.isFinite(s.subtitleScale)) {
+      subtitleEngine.scale = Math.round(clamp(s.subtitleScale, 0.7, 1.6) * 10) / 10;
+      subtitleEngine.applyStyle();
+    } else if (isInitialLoad) {
+      subtitleEngine.scale = 1.0;
+      subtitleEngine.applyStyle();
+    }
+
+    if (typeof s.subtitleBgOpacity === "number" && Number.isFinite(s.subtitleBgOpacity)) {
+      subtitleEngine.bgOpacity = Math.round(clamp(s.subtitleBgOpacity, 0, 0.95) * 100) / 100;
+      subtitleEngine.applyStyle();
+    } else if (isInitialLoad) {
+      subtitleEngine.bgOpacity = 0.62;
+      subtitleEngine.applyStyle();
+    }
+
     if (needRebuild) {
       dmEngine.rebuildSprites();
     }
@@ -2323,11 +3623,15 @@
     hideEndOverlay();
     relatedItems = [];
     nextUpItem = null;
+    activeStreamMeta = null;
     stopAllSessions();
+    subtitleEngine.clear();
+    syncResponsiveControls();
 
     showLoading(true, "正在缓冲视频...");
     applyCommonPayloadUI(payload);
     if (payload.danmaku) dmEngine.setItems(payload.danmaku);
+    if (payload.subtitles) subtitleEngine.setTracks(payload.subtitles, Boolean(payload.isLoggedIn));
 
     lastHeartbeatSent = -1;
     const session = new DashPlaybackSession(payload);
@@ -2348,8 +3652,11 @@
     hideEndOverlay();
     relatedItems = [];
     nextUpItem = null;
+    activeStreamMeta = null;
     stopAllSessions();
     dmEngine.setItems([]);
+    subtitleEngine.clear();
+    syncResponsiveControls();
 
     showLoading(true, "正在连接直播流...");
     applyCommonPayloadUI(payload);
@@ -2621,6 +3928,49 @@
     showOsd(dmEngine.enabled ? "弹幕：开" : "弹幕：关");
     postToHost("settingsChanged", { danmakuEnabled: dmEngine.enabled });
   });
+
+  if (dmAdvancedEnabled) {
+    dmAdvancedEnabled.addEventListener("change", () => {
+      dmEngine.advancedEnabled = dmAdvancedEnabled.checked;
+      dmEngine.needsStaticRedraw = true;
+      showOsd(dmEngine.advancedEnabled ? "高级弹幕：开" : "高级弹幕：关");
+      postToHost("settingsChanged", { advancedDanmakuEnabled: dmEngine.advancedEnabled });
+    });
+  }
+
+  if (btnSubtitle && subtitlePopover) {
+    btnSubtitle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const open = subtitlePopover.classList.contains("hidden");
+      closeAllMenus();
+      if (open) subtitlePopover.classList.remove("hidden");
+    });
+    btnSubtitle.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
+      subtitleEngine.toggle(true);
+    });
+    subtitlePopover.addEventListener("click", (e) => e.stopPropagation());
+  }
+  if (subScale) {
+    subScale.addEventListener("input", () => {
+      subtitleEngine.scale = Math.round(clamp(parseFloat(subScale.value), 0.7, 1.6) * 10) / 10;
+      subtitleEngine.applyStyle();
+      queueSettingsPersist({ subtitleScale: subtitleEngine.scale }, false);
+    });
+    subScale.addEventListener("change", () => {
+      queueSettingsPersist({ subtitleScale: subtitleEngine.scale }, true);
+    });
+  }
+  if (subBgOpacity) {
+    subBgOpacity.addEventListener("input", () => {
+      subtitleEngine.bgOpacity = Math.round(clamp(parseFloat(subBgOpacity.value), 0, 0.95) * 100) / 100;
+      subtitleEngine.applyStyle();
+      queueSettingsPersist({ subtitleBgOpacity: subtitleEngine.bgOpacity }, false);
+    });
+    subBgOpacity.addEventListener("change", () => {
+      queueSettingsPersist({ subtitleBgOpacity: subtitleEngine.bgOpacity }, true);
+    });
+  }
 
   dmOpacity.addEventListener("input", () => {
     dmEngine.opacity = parseFloat(dmOpacity.value);
@@ -2950,6 +4300,12 @@
         dmEnabled.checked = !dmEngine.enabled;
         dmEnabled.dispatchEvent(new Event("change"));
         break;
+      case "KeyC":
+        subtitleEngine.toggle(true);
+        break;
+      case "KeyI":
+        toggleStatsPanel();
+        break;
       case "F12":
       case "KeyF": postToHost("toggleFullscreen"); break;
       case "KeyP": postToHost("toggleMiniPlayer"); break;
@@ -2957,6 +4313,7 @@
       case "Escape":
         cancelHolds();
         if (shortcutHelp.open) shortcutHelp.close();
+        else if (statsPanel && !statsPanel.classList.contains("hidden")) toggleStatsPanel(false);
         else if (isAnyMenuOpen()) closeAllMenus();
         else if (endOverlayVisible) hideEndOverlay();
         else postToHost("exitFullscreen");
@@ -2994,6 +4351,12 @@
         case "danmaku":
           dmEngine.setItems(msg.items);
           break;
+        case "subtitles":
+          subtitleEngine.setTracks(msg.tracks, Boolean(msg.isLoggedIn));
+          break;
+        case "subtitleCues":
+          subtitleEngine.setCues(msg.trackId, msg.cues);
+          break;
         case "seek":
           if (Number.isFinite(msg.seconds)) {
             video.currentTime = msg.seconds;
@@ -3010,8 +4373,10 @@
           hideEndOverlay();
           relatedItems = [];
           nextUpItem = null;
+          activeStreamMeta = null;
           stopAllSessions();
           dmEngine.setItems([]);
+          subtitleEngine.clear();
           break;
         case "showOsd":
           if (msg.message) showOsd(msg.message);

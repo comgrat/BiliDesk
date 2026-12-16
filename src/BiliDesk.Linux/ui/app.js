@@ -22,7 +22,8 @@ const defaults = { home: 'rcmd', live: 'discover', bangumi: 'my_anime', search: 
 let user = null
 let settings = { themeMode: 0, blockedAuthors: [], blockedKeywords: [], preferredQuality: 80,
   defaultVolume: 0.85, defaultMuted: false, defaultPlaybackRate: 1,
-  danmakuEnabled: true, danmakuScale: 1, danmakuSpeed: 1, danmakuOpacity: .85, danmakuAreaRatio: .65, danmakuStroke: 'heavy',
+  danmakuEnabled: true, advancedDanmakuEnabled: true, danmakuScale: 1, danmakuSpeed: 1, danmakuOpacity: .85, danmakuAreaRatio: .65, danmakuStroke: 'heavy',
+  subtitleEnabled: true, subtitleScale: 1, subtitleBgOpacity: .62,
   autoPlayNext: true, autoPlayCountdownSeconds: 5,
   panelPlacementComments: 'side', panelPlacementDescription: 'bottom',
   panelPlacementRelated: 'side', panelPlacementDanmaku: 'side', panelPlacementPlaylist: 'side' }
@@ -740,7 +741,7 @@ function applyAppearance() {
 systemLight.onchange = applyAppearance
 
 const placementKeys = ['panelPlacementComments', 'panelPlacementDescription', 'panelPlacementRelated', 'panelPlacementDanmaku', 'panelPlacementPlaylist']
-const playbackSettingKeys = ['defaultVolume', 'defaultMuted', 'defaultPlaybackRate', 'danmakuEnabled', 'danmakuOpacity', 'danmakuScale', 'danmakuSpeed', 'danmakuAreaRatio', 'danmakuStroke', 'autoPlayNext', 'autoPlayCountdownSeconds']
+const playbackSettingKeys = ['defaultVolume', 'defaultMuted', 'defaultPlaybackRate', 'danmakuEnabled', 'advancedDanmakuEnabled', 'danmakuOpacity', 'danmakuScale', 'danmakuSpeed', 'danmakuAreaRatio', 'danmakuStroke', 'subtitleEnabled', 'subtitleScale', 'subtitleBgOpacity', 'autoPlayNext', 'autoPlayCountdownSeconds']
 
 function saveSettings(partial, { syncPlayer = true } = {}) {
   settings = { ...settings, ...partial }
@@ -769,7 +770,7 @@ function output(slider) {
     slider.nextElementSibling.value = slider.value + ' 秒'
     return
   }
-  slider.nextElementSibling.value = (slider.id === 'danmakuScale' || slider.id === 'danmakuSpeed')
+  slider.nextElementSibling.value = (slider.id === 'danmakuScale' || slider.id === 'danmakuSpeed' || slider.id === 'subtitleScale')
     ? Number(slider.value).toFixed(1) + 'x' : Math.round(slider.value * 100) + '%'
 }
 
@@ -781,10 +782,12 @@ function renderSettings() {
   }
   $('#preferredQuality').value = settings.preferredQuality
   $('#danmakuEnabled').checked = settings.danmakuEnabled !== false
+  $('#advancedDanmakuEnabled').checked = settings.advancedDanmakuEnabled !== false
+  $('#subtitleEnabled').checked = settings.subtitleEnabled !== false
   $('#autoPlayNext').checked = settings.autoPlayNext !== false
   for (const slider of $$('#preferences [type=range]')) {
     const val = settings[slider.id]
-    slider.value = val ?? (slider.id === 'danmakuOpacity' ? 0.85 : 1)
+    slider.value = val ?? (slider.id === 'danmakuOpacity' ? 0.85 : slider.id === 'subtitleBgOpacity' ? 0.62 : 1)
     output(slider)
   }
   for (const key of ['blockedAuthors', 'blockedKeywords']) {
@@ -817,6 +820,8 @@ for (const btn of $$('[data-layout-preset]')) {
 }
 $('#preferredQuality').onchange = e => saveSettings({ preferredQuality: Number(e.target.value) })
 $('#danmakuEnabled').onchange = e => saveSettings({ danmakuEnabled: e.target.checked })
+$('#advancedDanmakuEnabled').onchange = e => saveSettings({ advancedDanmakuEnabled: e.target.checked })
+$('#subtitleEnabled').onchange = e => saveSettings({ subtitleEnabled: e.target.checked })
 $('#autoPlayNext').onchange = e => saveSettings({ autoPlayNext: e.target.checked })
 for (const slider of $$('#preferences [type=range]')) {
   slider.oninput = () => {

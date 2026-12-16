@@ -60,7 +60,11 @@ internal sealed class DeskApi(BiliApiService api, LocalMediaServer media) : IDis
                     : await api.GetPlayUrlAsync(p.Text("bvid"), p.Id("cid"), quality, ct);
                 return playback.Video(streams, quality);
             case "GetDanmaku":
-                return await api.GetDanmakuAsync(p.Id("cid"), p.Int("durationSeconds", 360), ct);
+                return await api.GetDanmakuAsync(p.Id("cid"), p.Int("durationSeconds", 360), p.OptionalId("aid") ?? 0, ct);
+            case "GetPlayerSubtitles":
+                return await api.GetPlayerSubtitlesAsync(p.OptionalId("aid") ?? 0, p.Text("bvid", ""), p.Id("cid"), ct);
+            case "GetSubtitleCues":
+                return await api.GetSubtitleCuesAsync(p.Text("url"), ct);
             case "GetComments":
                 return await api.GetCommentsAsync(p.Id("aid"), p.Int("mode", 3), p.Page, ct);
             case "GetSubReplies":

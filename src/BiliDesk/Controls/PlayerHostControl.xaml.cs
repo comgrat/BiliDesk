@@ -30,6 +30,7 @@ public partial class PlayerHostControl : UserControl
     public event Action? PlaybackEnded;
     public event Action<string, long?>? PlayVideoRequested;
     public event Action? PlayNextRequested;
+    public event Action<string, string, string>? SubtitleTrackRequested;
     public event Action<JsonElement>? PlayerSettingsChanged;
 
     public PlayerHostControl()
@@ -251,6 +252,17 @@ public partial class PlayerHostControl : UserControl
                     break;
                 case "playNext":
                     PlayNextRequested?.Invoke();
+                    break;
+                case "selectSubtitle":
+                    {
+                        var trackId = root.TryGetProperty("trackId", out var tid) && tid.ValueKind == JsonValueKind.String
+                            ? tid.GetString() ?? string.Empty : string.Empty;
+                        var url = root.TryGetProperty("url", out var urlProp) && urlProp.ValueKind == JsonValueKind.String
+                            ? urlProp.GetString() ?? string.Empty : string.Empty;
+                        var lan = root.TryGetProperty("lan", out var lanProp) && lanProp.ValueKind == JsonValueKind.String
+                            ? lanProp.GetString() ?? string.Empty : string.Empty;
+                        if (!string.IsNullOrWhiteSpace(url)) SubtitleTrackRequested?.Invoke(trackId, url, lan);
+                    }
                     break;
                 case "settingsChanged":
                     PlayerSettingsChanged?.Invoke(root.Clone());

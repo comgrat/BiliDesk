@@ -24,9 +24,13 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private AppThemeMode _selectedTheme;
     [ObservableProperty] private QualityChoice _selectedQuality;
     [ObservableProperty] private bool _danmakuEnabled;
+    [ObservableProperty] private bool _advancedDanmakuEnabled;
     [ObservableProperty] private double _danmakuOpacity;
     [ObservableProperty] private double _danmakuScale;
     [ObservableProperty] private double _danmakuSpeed;
+    [ObservableProperty] private bool _subtitleEnabled;
+    [ObservableProperty] private double _subtitleScale;
+    [ObservableProperty] private double _subtitleBgOpacity;
     [ObservableProperty] private bool _autoPlayNext;
     [ObservableProperty] private int _autoPlayCountdownSeconds;
     [ObservableProperty] private string _panelPlacementComments = "side";
@@ -73,9 +77,13 @@ public partial class SettingsViewModel : ObservableObject
         _selectedTheme = settings.ThemeMode;
         _selectedQuality = QualityChoices.FirstOrDefault(q => q.Id == settings.PreferredQuality) ?? QualityChoices[3];
         _danmakuEnabled = settings.DanmakuEnabled;
+        _advancedDanmakuEnabled = settings.AdvancedDanmakuEnabled;
         _danmakuOpacity = settings.DanmakuOpacity;
         _danmakuScale = settings.DanmakuScale;
         _danmakuSpeed = Math.Clamp(settings.DanmakuSpeed, 0.5, 2.0);
+        _subtitleEnabled = settings.SubtitleEnabled;
+        _subtitleScale = Math.Clamp(settings.SubtitleScale, 0.7, 1.6);
+        _subtitleBgOpacity = Math.Clamp(settings.SubtitleBgOpacity, 0.0, 0.95);
         _autoPlayNext = settings.AutoPlayNext;
         _autoPlayCountdownSeconds = settings.AutoPlayCountdownSeconds;
         _panelPlacementComments = AppSettings.NormalizePlacement(settings.PanelPlacementComments, "side");
@@ -108,9 +116,13 @@ public partial class SettingsViewModel : ObservableObject
         try
         {
             DanmakuEnabled = _settings.DanmakuEnabled;
+            AdvancedDanmakuEnabled = _settings.AdvancedDanmakuEnabled;
             DanmakuOpacity = _settings.DanmakuOpacity;
             DanmakuScale = _settings.DanmakuScale;
             DanmakuSpeed = Math.Clamp(_settings.DanmakuSpeed, 0.5, 2.0);
+            SubtitleEnabled = _settings.SubtitleEnabled;
+            SubtitleScale = Math.Clamp(_settings.SubtitleScale, 0.7, 1.6);
+            SubtitleBgOpacity = Math.Clamp(_settings.SubtitleBgOpacity, 0.0, 0.95);
             AutoPlayNext = _settings.AutoPlayNext;
             AutoPlayCountdownSeconds = _settings.AutoPlayCountdownSeconds;
         }
@@ -124,6 +136,38 @@ public partial class SettingsViewModel : ObservableObject
     {
         if (_isSyncing) return;
         _settings.DanmakuEnabled = value;
+        _store.SaveSettings(_settings);
+        _onPlaybackSettingsChanged?.Invoke();
+    }
+
+    partial void OnAdvancedDanmakuEnabledChanged(bool value)
+    {
+        if (_isSyncing) return;
+        _settings.AdvancedDanmakuEnabled = value;
+        _store.SaveSettings(_settings);
+        _onPlaybackSettingsChanged?.Invoke();
+    }
+
+    partial void OnSubtitleEnabledChanged(bool value)
+    {
+        if (_isSyncing) return;
+        _settings.SubtitleEnabled = value;
+        _store.SaveSettings(_settings);
+        _onPlaybackSettingsChanged?.Invoke();
+    }
+
+    partial void OnSubtitleScaleChanged(double value)
+    {
+        if (_isSyncing) return;
+        _settings.SubtitleScale = Math.Round(Math.Clamp(value, 0.7, 1.6), 1);
+        _store.SaveSettings(_settings);
+        _onPlaybackSettingsChanged?.Invoke();
+    }
+
+    partial void OnSubtitleBgOpacityChanged(double value)
+    {
+        if (_isSyncing) return;
+        _settings.SubtitleBgOpacity = Math.Round(Math.Clamp(value, 0.0, 0.95), 2);
         _store.SaveSettings(_settings);
         _onPlaybackSettingsChanged?.Invoke();
     }

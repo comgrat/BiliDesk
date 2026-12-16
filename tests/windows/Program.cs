@@ -133,10 +133,10 @@ internal static class Program
         Check(playerJs.Contains("buildSprite") && playerJs.Contains("scratchCanvas") && playerJs.Contains("syncOpacity"),
             "Danmaku engine flattens strokes onto offscreen sprites with unified layer opacity");
         Check(playerJs.Contains("videoDimensions"), "Player reports decoded video dimensions to host");
-        Check(playerHtml.Contains("dmSpeed") && playerHtml.Contains("endOverlay") && playerHtml.Contains("btnAutoPlay") && playerHtml.Contains("endAutoPlayToggle") && playerHtml.Contains("ui-switch-track"),
-            "Player HTML includes danmaku speed slider, unified autoplay toggle switches, and post-playback recommendations overlay");
-        Check(playerJs.Contains("applyUserVolume") && playerJs.Contains("speedScale") && playerJs.Contains("showEndOverlay") && playerJs.Contains("playVideo") && playerJs.Contains("playNext") && playerJs.Contains("updateSettings"),
-            "Player JS supports unified volume/mute persistence, danmaku speed, autoplay toggle, and end-screen recommendations");
+        Check(playerHtml.Contains("dmSpeed") && playerHtml.Contains("dmAdvancedEnabled") && playerHtml.Contains("btnSubtitle") && playerHtml.Contains("subtitleLayer") && playerHtml.Contains("statsPanel") && playerHtml.Contains("endOverlay") && playerHtml.Contains("btnAutoPlay") && playerHtml.Contains("endAutoPlayToggle") && playerHtml.Contains("ui-switch-track"),
+            "Player HTML includes danmaku speed slider, advanced danmaku toggle, subtitle overlay/popover, stats panel, unified autoplay toggle switches, and post-playback recommendations overlay");
+        Check(playerJs.Contains("applyUserVolume") && playerJs.Contains("speedScale") && playerJs.Contains("parseMode7Item") && playerJs.Contains("parseBasScript") && playerJs.Contains("subtitleEngine") && playerJs.Contains("toggleStatsPanel") && playerJs.Contains("showEndOverlay") && playerJs.Contains("playVideo") && playerJs.Contains("playNext") && playerJs.Contains("updateSettings"),
+            "Player JS supports unified volume/mute persistence, danmaku speed, advanced Mode 7/9 BAS danmaku, CC/AI subtitles, GPU stats panel, autoplay toggle, and end-screen recommendations");
         CheckPlaybackSettingsAndEndScreen(store, vm);
         CheckLinkResolutionAndSearchPaste(window);
         Console.WriteLine("PASS WPF mini player has a single restore action and player HUD checks");
@@ -181,7 +181,7 @@ internal static class Program
             Check(Press(button, key) && toggles == before + 1, $"{key} toggles playback once on an episode");
             Check(!Press(input, key) && toggles == before + 1, $"{key} remains editable in a text box");
         }
-        foreach (var key in new[] { Key.Q, Key.W, Key.E, Key.S, Key.G, Key.M, Key.L, Key.R, Key.A, Key.D,
+        foreach (var key in new[] { Key.Q, Key.W, Key.E, Key.S, Key.G, Key.M, Key.L, Key.R, Key.A, Key.D, Key.C, Key.I,
                  Key.Right, Key.OemOpenBrackets, Key.OemCloseBrackets, Key.OemQuestion })
         {
             Check(Press(button, key), $"{key} is forwarded from an episode button");
@@ -590,8 +590,25 @@ internal static class Program
         vm.PlayerVm.PlayNextPageIfAvailableAsync().GetAwaiter().GetResult();
         Check(openedBvid == "BV1next00002", "PlayNext falls back to first related video when no next page/collection exists");
 
+        // Verify advanced danmaku & subtitle settings persistence and DisplayContent formatting
+        using (var advDoc = System.Text.Json.JsonDocument.Parse("{\"advancedDanmakuEnabled\":false,\"subtitleEnabled\":false,\"subtitleScale\":1.3,\"subtitleBgOpacity\":0.45}"))
+        {
+            vm.PlayerVm.OnPlayerSettingsChanged(advDoc.RootElement);
+        }
+        var advLoaded = store.LoadSettings();
+        Check(!advLoaded.AdvancedDanmakuEnabled && !advLoaded.SubtitleEnabled
+              && Math.Abs(advLoaded.SubtitleScale - 1.3) < 0.001
+              && Math.Abs(advLoaded.SubtitleBgOpacity - 0.45) < 0.001,
+            "Advanced danmaku and subtitle preferences persist across reload");
+        Check(DanmakuItem.FormatDisplayContent(7, """["0.5","0.5","1-0","3","高级/n弹幕"]""") == "[高级] 高级 弹幕",
+            "Mode 7 DisplayContent extracts readable text");
+        Check(DanmakuItem.FormatDisplayContent(9, "def text a { content = \"BAS标题\" }") == "[BAS] BAS标题",
+            "Mode 9 BAS DisplayContent extracts readable text");
+        Check(DanmakuItem.FormatDisplayContent(8, "script();") == "[代码弹幕]",
+            "Mode 8 DisplayContent hides raw script code");
+
         // Restore clean defaults in test-data
-        using (var resetDoc = System.Text.Json.JsonDocument.Parse("{\"volume\":0.85,\"muted\":false,\"danmakuSpeed\":1.0,\"autoPlayNext\":true}"))
+        using (var resetDoc = System.Text.Json.JsonDocument.Parse("{\"volume\":0.85,\"muted\":false,\"danmakuSpeed\":1.0,\"autoPlayNext\":true,\"advancedDanmakuEnabled\":true,\"subtitleEnabled\":true,\"subtitleScale\":1.0,\"subtitleBgOpacity\":0.62}"))
         {
             vm.PlayerVm.OnPlayerSettingsChanged(resetDoc.RootElement);
         }

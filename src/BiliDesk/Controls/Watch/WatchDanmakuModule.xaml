@@ -67,7 +67,7 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="{Binding TimeText}" FontSize="11.5" Foreground="{DynamicResource CyanAccentBrush}" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="1" Text="{Binding Content}" FontSize="12.2" TextTrimming="CharacterEllipsis" ToolTip="{Binding Content}" />
+                            <TextBlock Grid.Column="1" Text="{Binding DisplayContent}" FontSize="12.2" TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayContent}" />
                         </Grid>
                     </Button>
                 </DataTemplate>

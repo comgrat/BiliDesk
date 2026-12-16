@@ -937,13 +937,42 @@ public sealed partial class BiliApiService : IDisposable
         return info;
     }
 
-    public async Task<List<DanmakuItem>> GetDanmakuAsync(long cid, int durationSeconds = 360, CancellationToken ct = default)
+    public Task<List<DanmakuItem>> GetDanmakuAsync(long cid, int durationSeconds = 360, CancellationToken ct = default)
+        => GetDanmakuAsync(cid, durationSeconds, aid: 0, ct);
+
+    public async Task<List<DanmakuItem>> GetDanmakuAsync(long cid, int durationSeconds, long aid, CancellationToken ct = default)
     {
         await EnsureGuestCookiesAsync(ct);
         var all = new List<DanmakuItem>();
         int segmentCount = Math.Clamp((int)Math.Ceiling(Math.Max(1, durationSeconds) / 360.0), 1, 10);
 
-        // Try Protobuf segments first (modern Bilibili API)
+        // Fetch DmWebViewReply metadata first to discover accurate segment count and special/BAS danmaku packages.
+        DanmakuViewMeta? viewMeta = null;
+        try
+        {
+            var viewUrl = aid > 0
+                ? $"https://api.bilibili.com/x/v2/dm/web/view?type=1&oid={cid}&pid={aid}"
+                : $"https://api.bilibili.com/x/v2/dm/web/view?type=1&oid={cid}";
+            using var viewResp = await _http.GetAsync(viewUrl, ct);
+            if (viewResp.IsSuccessStatusCode)
+            {
+                var viewBytes = await viewResp.Content.ReadAsByteArrayAsync(ct);
+                if (viewBytes.Length > 0)
+                {
+                    viewMeta = ProtobufDanmakuDecoder.DecodeViewReply(viewBytes);
+                    if (viewMeta.SegmentTotal > 0)
+                    {
+                        segmentCount = Math.Clamp(viewMeta.SegmentTotal, 1, 16);
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Non-fatal; continue with standard segmented fetch
+        }
+
+        // Try Protobuf segments first (modern Bilibili API, includes normal + Mode 6 + Mode 7)
         for (int idx = 1; idx <= segmentCount; idx++)
         {
             try
@@ -960,6 +989,34 @@ public sealed partial class BiliApiService : IDisposable
             catch
             {
                 break;
+            }
+        }
+
+        // Fetch special / BAS advanced danmaku packages referenced by DmWebViewReply.specialDms
+        if (viewMeta is { SpecialDmUrls.Count: > 0 })
+        {
+            var seenIds = new HashSet<long>(all.Where(d => d.Id > 0).Select(d => d.Id));
+            foreach (var rawSpecUrl in viewMeta.SpecialDmUrls.Take(5))
+            {
+                if (!TryNormalizeTrustedAssetUrl(rawSpecUrl, out var specUrl)) continue;
+                try
+                {
+                    using var specResp = await _http.GetAsync(specUrl, ct);
+                    if (!specResp.IsSuccessStatusCode) continue;
+                    var specBytes = await specResp.Content.ReadAsByteArrayAsync(ct);
+                    if (specBytes.Length == 0 || specBytes.Length > 4 * 1024 * 1024) continue;
+                    foreach (var elem in ProtobufDanmakuDecoder.DecodeSegment(specBytes))
+                    {
+                        if (elem.Id <= 0 || seenIds.Add(elem.Id))
+                        {
+                            all.Add(elem);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore individual special danmaku package errors
+                }
             }
         }
 
@@ -987,12 +1044,14 @@ public sealed partial class BiliApiService : IDisposable
                             _ = int.TryParse(parts[1], out var mode);
                             _ = int.TryParse(parts[2], out var fontSize);
                             _ = uint.TryParse(parts[3], out var color);
+                            int pool = parts.Length > 5 && int.TryParse(parts[5], out var parsedPool) ? parsedPool : 0;
                             all.Add(new DanmakuItem
                             {
                                 TimeSeconds = t,
                                 Mode = mode == 0 ? 1 : mode,
                                 FontSize = fontSize == 0 ? 25 : fontSize,
                                 Color = color == 0 ? 0xFFFFFF : color,
+                                Pool = pool,
                                 Content = d.Value
                             });
                         }
@@ -1007,6 +1066,148 @@ public sealed partial class BiliApiService : IDisposable
 
         all.Sort((a, b) => a.TimeSeconds.CompareTo(b.TimeSeconds));
         return all;
+    }
+
+    public async Task<List<SubtitleTrack>> GetPlayerSubtitlesAsync(long aid, string? bvid, long cid, CancellationToken ct = default)
+    {
+        var tracks = new List<SubtitleTrack>();
+        if (cid <= 0 || (aid <= 0 && string.IsNullOrWhiteSpace(bvid))) return tracks;
+
+        var query = new Dictionary<string, string>
+        {
+            ["cid"] = cid.ToString()
+        };
+        if (!string.IsNullOrWhiteSpace(bvid)) query["bvid"] = bvid;
+        else query["aid"] = aid.ToString();
+
+        JsonDocument? doc = null;
+        try
+        {
+            doc = await GetWbiJsonAsync("https://api.bilibili.com/x/player/wbi/v2", query, ct);
+            if (GetInt32(doc.RootElement, "code") != 0)
+            {
+                doc.Dispose();
+                doc = null;
+            }
+        }
+        catch
+        {
+            doc?.Dispose();
+            doc = null;
+        }
+
+        if (doc is null)
+        {
+            try
+            {
+                await EnsureGuestCookiesAsync(ct);
+                var fallbackUrl = !string.IsNullOrWhiteSpace(bvid)
+                    ? $"https://api.bilibili.com/x/player/v2?bvid={Uri.EscapeDataString(bvid)}&cid={cid}"
+                    : $"https://api.bilibili.com/x/player/v2?aid={aid}&cid={cid}";
+                using var resp = await _http.GetAsync(fallbackUrl, ct);
+                if (resp.IsSuccessStatusCode)
+                {
+                    doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+                }
+            }
+            catch
+            {
+                return tracks;
+            }
+        }
+
+        if (doc is null) return tracks;
+        using (doc)
+        {
+            if (GetInt32(doc.RootElement, "code") != 0
+                || !doc.RootElement.TryGetProperty("data", out var data)
+                || data.ValueKind != JsonValueKind.Object
+                || !data.TryGetProperty("subtitle", out var subObj)
+                || subObj.ValueKind != JsonValueKind.Object
+                || !subObj.TryGetProperty("subtitles", out var subs)
+                || subs.ValueKind != JsonValueKind.Array)
+            {
+                return tracks;
+            }
+
+            foreach (var item in subs.EnumerateArray())
+            {
+                var rawUrl = GetString(item, "subtitle_url");
+                if (!TryNormalizeTrustedAssetUrl(rawUrl, out var url)) continue;
+                var lan = GetString(item, "lan");
+                var lanDoc = GetString(item, "lan_doc");
+                if (string.IsNullOrWhiteSpace(lanDoc)) lanDoc = string.IsNullOrWhiteSpace(lan) ? "默认字幕" : lan;
+                var type = GetInt32(item, "type");
+                var aiType = GetInt32(item, "ai_type");
+                var isAi = type == 1 || aiType > 0 || lan.StartsWith("ai-", StringComparison.OrdinalIgnoreCase);
+
+                tracks.Add(new SubtitleTrack
+                {
+                    Id = GetInt64(item, "id"),
+                    Lan = lan,
+                    LanDoc = lanDoc,
+                    SubtitleUrl = url,
+                    IsAi = isAi
+                });
+            }
+        }
+
+        return tracks;
+    }
+
+    public async Task<List<SubtitleCue>> GetSubtitleCuesAsync(string subtitleUrl, CancellationToken ct = default)
+    {
+        var cues = new List<SubtitleCue>();
+        if (!TryNormalizeTrustedAssetUrl(subtitleUrl, out var safeUrl)) return cues;
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, safeUrl);
+        using var resp = await _http.SendAsync(req, ct);
+        if (!resp.IsSuccessStatusCode) return cues;
+
+        using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
+        if (!doc.RootElement.TryGetProperty("body", out var body) || body.ValueKind != JsonValueKind.Array)
+        {
+            return cues;
+        }
+
+        foreach (var item in body.EnumerateArray())
+        {
+            var content = GetString(item, "content");
+            if (string.IsNullOrWhiteSpace(content)) continue;
+            var from = GetDouble(item, "from");
+            var to = GetDouble(item, "to");
+            if (!double.IsFinite(from) || !double.IsFinite(to) || to <= from) continue;
+            var location = GetInt32(item, "location");
+            cues.Add(new SubtitleCue
+            {
+                From = from,
+                To = to,
+                Location = location > 0 ? location : 2,
+                Content = content.Trim()
+            });
+        }
+
+        cues.Sort((a, b) => a.From.CompareTo(b.From));
+        return cues;
+    }
+
+    private static bool TryNormalizeTrustedAssetUrl(string? rawUrl, out string normalized)
+    {
+        normalized = string.Empty;
+        if (string.IsNullOrWhiteSpace(rawUrl)) return false;
+        var url = NormalizeUrl(rawUrl.Trim());
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return false;
+        if (!uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)) return false;
+        var host = uri.Host;
+        if (!(host.Equals("hdslb.com", StringComparison.OrdinalIgnoreCase)
+              || host.EndsWith(".hdslb.com", StringComparison.OrdinalIgnoreCase)
+              || host.Equals("bilibili.com", StringComparison.OrdinalIgnoreCase)
+              || host.EndsWith(".bilibili.com", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+        normalized = uri.AbsoluteUri;
+        return true;
     }
 
     public async Task<List<CommentItem>> GetCommentsAsync(long aid, int mode = 3, int page = 1, CancellationToken ct = default)

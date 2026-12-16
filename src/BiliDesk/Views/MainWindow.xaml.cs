@@ -353,7 +353,7 @@ public partial class MainWindow : Window
                     Key.Up => "ArrowUp", Key.Down => "ArrowDown",
                     Key.OemOpenBrackets => "BracketLeft", Key.OemCloseBrackets => "BracketRight",
                     Key.OemComma => "Comma", Key.OemPeriod => "Period", Key.OemQuestion => "Slash",
-                    Key.M or Key.D or Key.Q or Key.W or Key.E or Key.S or Key.G or Key.A or
+                    Key.M or Key.D or Key.C or Key.I or Key.Q or Key.W or Key.E or Key.S or Key.G or Key.A or
                         Key.L or Key.R or Key.P or Key.N => "Key" + key,
                     _ => null
                 };

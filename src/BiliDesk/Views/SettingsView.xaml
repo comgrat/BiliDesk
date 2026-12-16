@@ -97,7 +97,7 @@
                         <TextBlock Grid.Column="2" Text="{Binding DanmakuScale, StringFormat={}{0:0.0}x}" Margin="12,0,0,0" VerticalAlignment="Center" />
                     </Grid>
 
-                    <Grid>
+                    <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="160" />
                             <ColumnDefinition Width="220" />
@@ -106,6 +106,38 @@
                         <TextBlock Text="弹幕滚动速度" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
                         <Slider Grid.Column="1" Minimum="0.5" Maximum="2.0" Value="{Binding DanmakuSpeed}" TickFrequency="0.1" IsSnapToTickEnabled="True" />
                         <TextBlock Grid.Column="2" Text="{Binding DanmakuSpeed, StringFormat={}{0:0.0}x}" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <CheckBox Style="{StaticResource ToggleSwitchStyle}"
+                              Content="渲染高级弹幕（Mode 7 定位动画 / Mode 9 BAS 特效弹幕）"
+                              IsChecked="{Binding AdvancedDanmakuEnabled}"
+                              Margin="0,0,0,10" />
+
+                    <CheckBox Style="{StaticResource ToggleSwitchStyle}"
+                              Content="默认开启视频 CC / AI 字幕（优先中文字幕，播放中可按 C 开关）"
+                              IsChecked="{Binding SubtitleEnabled}"
+                              Margin="0,0,0,12" />
+
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="160" />
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="字幕字号缩放" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <Slider Grid.Column="1" Minimum="0.7" Maximum="1.6" Value="{Binding SubtitleScale}" TickFrequency="0.1" IsSnapToTickEnabled="True" />
+                        <TextBlock Grid.Column="2" Text="{Binding SubtitleScale, StringFormat={}{0:0.0}x}" Margin="12,0,0,0" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="160" />
+                            <ColumnDefinition Width="220" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="字幕背景透明度" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        <Slider Grid.Column="1" Minimum="0.0" Maximum="0.95" Value="{Binding SubtitleBgOpacity}" TickFrequency="0.05" IsSnapToTickEnabled="True" />
+                        <TextBlock Grid.Column="2" Text="{Binding SubtitleBgOpacity, StringFormat={}{0:P0}}" Margin="12,0,0,0" VerticalAlignment="Center" />
                     </Grid>
                 </StackPanel>
             </Border>

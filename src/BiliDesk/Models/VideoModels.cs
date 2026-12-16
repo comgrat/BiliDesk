@@ -192,14 +192,91 @@ public sealed class DanmakuItem
 {
     public long Id { get; set; }
     public double TimeSeconds { get; set; }
-    public int Mode { get; set; } = 1; // 1..3 scroll, 4 bottom, 5 top
+    public int Mode { get; set; } = 1; // 1..3 scroll, 4 bottom, 5 top, 6 reverse, 7 advanced, 8 code, 9 BAS
     public int FontSize { get; set; } = 25;
     public uint Color { get; set; } = 0xFFFFFF;
     public string Content { get; set; } = string.Empty;
     public long SendTime { get; set; }
+    public int Pool { get; set; } // 0 normal, 1 subtitle, 2 special/advanced
+    public int Weight { get; set; }
 
     public string TimeText => VideoCard.FormatDuration((int)Math.Max(0, TimeSeconds));
     public string HexColor => $"#{Color & 0xFFFFFF:X6}";
+    public string DisplayContent => FormatDisplayContent(Mode, Content);
+
+    public static string FormatDisplayContent(int mode, string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return string.Empty;
+        if (mode == 7)
+        {
+            var extracted = TryExtractMode7Text(content);
+            return string.IsNullOrWhiteSpace(extracted) ? "[高级弹幕]" : $"[高级] {extracted}";
+        }
+        if (mode == 9)
+        {
+            var extracted = TryExtractBasText(content);
+            return string.IsNullOrWhiteSpace(extracted) ? "[BAS 高级弹幕]" : $"[BAS] {extracted}";
+        }
+        if (mode == 8) return "[代码弹幕]";
+        return content;
+    }
+
+    private static string? TryExtractMode7Text(string raw)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(raw);
+            if (doc.RootElement.ValueKind == System.Text.Json.JsonValueKind.Array
+                && doc.RootElement.GetArrayLength() > 4)
+            {
+                var el = doc.RootElement[4];
+                if (el.ValueKind == System.Text.Json.JsonValueKind.String)
+                {
+                    return (el.GetString() ?? string.Empty)
+                        .Replace("/n", " ")
+                        .Replace("\r", " ")
+                        .Replace("\n", " ")
+                        .Trim();
+                }
+            }
+        }
+        catch
+        {
+            // Ignore malformed Mode 7 payload
+        }
+        return null;
+    }
+
+    private static string? TryExtractBasText(string raw)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(
+            raw,
+            @"\b(?:content|text)\s*=\s*""((?:\\.|[^""\\])*)""",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        if (!match.Success) return null;
+        return match.Groups[1].Value
+            .Replace("\\n", " ")
+            .Replace("\\\"", "\"")
+            .Replace("\\\\", "\\")
+            .Trim();
+    }
+}
+
+public sealed class SubtitleTrack
+{
+    public long Id { get; set; }
+    public string Lan { get; set; } = string.Empty;
+    public string LanDoc { get; set; } = string.Empty;
+    public string SubtitleUrl { get; set; } = string.Empty;
+    public bool IsAi { get; set; }
+}
+
+public sealed class SubtitleCue
+{
+    public double From { get; set; }
+    public double To { get; set; }
+    public int Location { get; set; } = 2;
+    public string Content { get; set; } = string.Empty;
 }
 
 public sealed partial class CommentItem : ObservableObject

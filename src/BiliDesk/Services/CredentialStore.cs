@@ -146,5 +146,11 @@ public sealed class CredentialStore
         {
             settings.DanmakuStroke = "heavy";
         }
+        settings.SubtitleScale = double.IsFinite(settings.SubtitleScale)
+            ? Math.Round(Math.Clamp(settings.SubtitleScale, 0.7, 1.6), 1)
+            : 1.0;
+        settings.SubtitleBgOpacity = double.IsFinite(settings.SubtitleBgOpacity)
+            ? Math.Round(Math.Clamp(settings.SubtitleBgOpacity, 0.0, 0.95), 2)
+            : 0.62;
     }
 }

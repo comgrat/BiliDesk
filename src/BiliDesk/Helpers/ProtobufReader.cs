@@ -18,8 +18,75 @@ namespace BiliDesk.Helpers;
 ///   int32 weight = 9;
 /// }
 /// </summary>
+public sealed class DanmakuViewMeta
+{
+    public int SegmentTotal { get; set; }
+    public List<string> SpecialDmUrls { get; } = [];
+}
+
 public static class ProtobufDanmakuDecoder
 {
+    public static DanmakuViewMeta DecodeViewReply(ReadOnlySpan<byte> data)
+    {
+        var meta = new DanmakuViewMeta();
+        int pos = 0;
+
+        while (pos < data.Length)
+        {
+            if (!TryReadVarint(data, ref pos, out var tag)) break;
+            var fieldNumber = (int)(tag >> 3);
+            var wireType = (int)(tag & 0x07);
+
+            if (fieldNumber == 4 && wireType == 2)
+            {
+                if (!TryReadVarint(data, ref pos, out var len)) break;
+                int length = (int)len;
+                if (length < 0 || pos + length > data.Length) break;
+                meta.SegmentTotal = DecodeSegmentTotal(data.Slice(pos, length));
+                pos += length;
+            }
+            else if (fieldNumber == 6 && wireType == 2)
+            {
+                if (!TryReadVarint(data, ref pos, out var len)) break;
+                int length = (int)len;
+                if (length < 0 || pos + length > data.Length) break;
+                var url = Encoding.UTF8.GetString(data.Slice(pos, length)).Trim();
+                if (!string.IsNullOrEmpty(url))
+                {
+                    meta.SpecialDmUrls.Add(url);
+                }
+                pos += length;
+            }
+            else
+            {
+                if (!SkipField(data, ref pos, wireType)) break;
+            }
+        }
+
+        return meta;
+    }
+
+    private static int DecodeSegmentTotal(ReadOnlySpan<byte> data)
+    {
+        int pos = 0;
+        int total = 0;
+        while (pos < data.Length)
+        {
+            if (!TryReadVarint(data, ref pos, out var tag)) break;
+            var fieldNumber = (int)(tag >> 3);
+            var wireType = (int)(tag & 0x07);
+            if (fieldNumber == 2 && wireType == 0)
+            {
+                if (TryReadVarint(data, ref pos, out var v)) total = (int)v;
+            }
+            else
+            {
+                if (!SkipField(data, ref pos, wireType)) break;
+            }
+        }
+        return total;
+    }
+
     public static List<DanmakuItem> DecodeSegment(ReadOnlySpan<byte> data)
     {
         var list = new List<DanmakuItem>();
@@ -95,6 +162,12 @@ public static class ProtobufDanmakuDecoder
                     break;
                 case 8 when wireType == 0:
                     if (TryReadVarint(data, ref pos, out var ctime)) item.SendTime = (long)ctime;
+                    break;
+                case 9 when wireType == 0:
+                    if (TryReadVarint(data, ref pos, out var weight)) item.Weight = (int)weight;
+                    break;
+                case 11 when wireType == 0:
+                    if (TryReadVarint(data, ref pos, out var pool)) item.Pool = (int)pool;
                     break;
                 default:
                     if (!SkipField(data, ref pos, wireType)) return item;

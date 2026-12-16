@@ -119,7 +119,7 @@ function portrait(ctx, url) {
 }
 
 const keyboard = new Set([
-  'Space', 'KeyK', 'KeyM', 'KeyD', 'KeyT', 'KeyF', 'KeyP', 'Escape',
+  'Space', 'KeyK', 'KeyM', 'KeyD', 'KeyC', 'KeyI', 'KeyT', 'KeyF', 'KeyP', 'Escape',
   'ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'F12',
   'KeyQ', 'KeyW', 'KeyE', 'KeyA', 'KeyL', 'KeyS', 'KeyG', 'KeyR',
   'BracketLeft', 'BracketRight', 'Slash', 'Comma', 'Period', 'KeyN'
@@ -748,6 +748,7 @@ class WatchSession {
     this.quality = this.ctx.settings().preferredQuality || 80;
     this.loadStream(startTime);
     this.loadDanmaku(page);
+    this.loadSubtitles(page);
     if (this.commentsAid !== this.aid) {
       this.commentsAid = this.aid;
       if (this.series) {
@@ -854,11 +855,15 @@ class WatchSession {
       muted: Boolean(s.defaultMuted),
       playbackRate: this.live ? 1 : (typeof s.defaultPlaybackRate === 'number' && Number.isFinite(s.defaultPlaybackRate) ? s.defaultPlaybackRate : 1),
       danmakuEnabled: s.danmakuEnabled !== false,
+      advancedDanmakuEnabled: s.advancedDanmakuEnabled !== false,
       danmakuOpacity: typeof s.danmakuOpacity === 'number' && Number.isFinite(s.danmakuOpacity) ? s.danmakuOpacity : 0.85,
       danmakuScale: typeof s.danmakuScale === 'number' && Number.isFinite(s.danmakuScale) ? s.danmakuScale : 1,
       danmakuSpeed: typeof s.danmakuSpeed === 'number' && Number.isFinite(s.danmakuSpeed) ? s.danmakuSpeed : 1,
       danmakuArea: typeof s.danmakuAreaRatio === 'number' && Number.isFinite(s.danmakuAreaRatio) ? s.danmakuAreaRatio : 0.65,
       danmakuStroke: s.danmakuStroke || 'heavy',
+      subtitleEnabled: s.subtitleEnabled !== false,
+      subtitleScale: typeof s.subtitleScale === 'number' && Number.isFinite(s.subtitleScale) ? s.subtitleScale : 1,
+      subtitleBgOpacity: typeof s.subtitleBgOpacity === 'number' && Number.isFinite(s.subtitleBgOpacity) ? s.subtitleBgOpacity : 0.62,
       autoPlayNext: s.autoPlayNext !== false,
       autoPlayCountdownSeconds: s.autoPlayCountdownSeconds ?? 5
     };
@@ -1070,10 +1075,14 @@ class WatchSession {
           playbackRate: 'defaultPlaybackRate',
           danmakuArea: 'danmakuAreaRatio',
           danmakuEnabled: 'danmakuEnabled',
+          advancedDanmakuEnabled: 'advancedDanmakuEnabled',
           danmakuScale: 'danmakuScale',
           danmakuSpeed: 'danmakuSpeed',
           danmakuOpacity: 'danmakuOpacity',
           danmakuStroke: 'danmakuStroke',
+          subtitleEnabled: 'subtitleEnabled',
+          subtitleScale: 'subtitleScale',
+          subtitleBgOpacity: 'subtitleBgOpacity',
           autoPlayNext: 'autoPlayNext'
         };
         const patch = {};
@@ -1121,6 +1130,9 @@ class WatchSession {
         break;
       case 'playVideo':
         if (msg.bvid) this.ctx.playFromPlayer({ bvid: msg.bvid, cid: Number(msg.cid) ? msg.cid : undefined });
+        break;
+      case 'selectSubtitle':
+        if (msg.url) this.loadSubtitleCues(this.page, msg.trackId, msg.url);
         break;
     }
   }
@@ -1216,18 +1228,52 @@ class WatchSession {
     panel.replaceChildren(head);
     this.refreshTabLabels();
     try {
-      const rows = await api('GetDanmaku', { cid: page.cid, durationSeconds: page.durationSeconds || this.detail.durationSeconds });
+      const rows = await api('GetDanmaku', { aid: this.aid, cid: page.cid, durationSeconds: page.durationSeconds || this.detail.durationSeconds });
       await this.playerReady;
       if (page !== this.page || this.disposed) return;
-      const items = rows.map(d => ({ t: d.timeSeconds, m: d.mode, s: d.fontSize, c: d.hexColor, text: d.content }));
+      const items = rows.map(d => ({
+        t: d.timeSeconds, m: d.mode, s: d.fontSize, c: d.hexColor, p: d.pool || 0,
+        text: d.content, display: d.displayContent || d.content
+      }));
       this.totalDanmakuCount = items.length;
       this.send({ type: 'danmaku', items });
       this.dmBadge.textContent = items.length ? `已装填 ${items.length} 条弹幕` : '暂无弹幕';
       this.dmHint.textContent = items.length ? '点击任意弹幕可跳转到对应时间点' : '暂无弹幕';
-      for (const d of items.slice(0, 600)) panel.append(this.danmakuRow(d.t, d.text));
+      for (const d of items.slice(0, 600)) panel.append(this.danmakuRow(d.t, d.display));
       this.refreshTabLabels();
     } catch (error) {
       this.dmHint.replaceChildren(error.message, button('重试', () => this.loadDanmaku(page)));
+    }
+  }
+
+  async loadSubtitles(page) {
+    try {
+      const tracks = await api('GetPlayerSubtitles', { aid: this.aid, bvid: this.bvid, cid: page.cid });
+      await this.playerReady;
+      if (page !== this.page || this.disposed) return;
+      this.send({
+        type: 'subtitles',
+        tracks: Array.isArray(tracks) ? tracks.map(t => ({
+          id: t.id ? String(t.id) : (t.lan || ''),
+          lan: t.lan || '',
+          lanDoc: t.lanDoc || t.lan || '字幕',
+          subtitleUrl: t.subtitleUrl || '',
+          isAi: Boolean(t.isAi)
+        })) : [],
+        isLoggedIn: Boolean(this.ctx.user()?.isLogin)
+      });
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async loadSubtitleCues(page, trackId, url) {
+    try {
+      const cues = await api('GetSubtitleCues', { url });
+      if (page !== this.page || this.disposed) return;
+      this.send({ type: 'subtitleCues', trackId, cues: Array.isArray(cues) ? cues : [] });
+    } catch {
+      // Non-fatal
     }
   }
 
