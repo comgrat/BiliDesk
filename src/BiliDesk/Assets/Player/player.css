@@ -538,6 +538,7 @@ video {
 
 .stage.ultra-compact-controls .volume-group input,
 .stage.ultra-compact-controls #btnAudioOnly,
+.stage.ultra-compact-controls #btnLoop,
 .stage.ultra-compact-controls #btnAutoPlay {
   display: none;
 }
@@ -620,6 +621,24 @@ video {
   opacity: .35;
   cursor: default;
   background: transparent;
+}
+
+.loop-btn {
+  border: 1px solid transparent;
+}
+
+.loop-btn.active {
+  background: rgba(251, 114, 153, 0.22);
+  border-color: rgba(251, 114, 153, 0.62);
+  color: #ff98b6;
+}
+
+.loop-btn.active svg {
+  fill: #ff98b6;
+}
+
+.hud-switch-btn.overridden {
+  opacity: 0.52;
 }
 
 #btnShortcuts { flex: none; }

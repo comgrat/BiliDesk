@@ -117,6 +117,7 @@
         <div><dt>发弹幕</dt><dd>/</dd></div>
         <div><dt>仅音频</dt><dd>A</dd></div>
         <div><dt>自动连播</dt><dd>L</dd></div>
+        <div><dt>单集循环</dt><dd>O / Shift+L</dd></div>
         <div><dt>显卡渲染 / 统计信息</dt><dd>I</dd></div>
         <div><dt>点赞 / 一键三连</dt><dd>Q / 长按 0.6 秒</dd></div>
         <div><dt>投 2 枚硬币并点赞</dt><dd>W</dd></div>
@@ -279,6 +280,9 @@
           </div>
 
           <button id="btnAudioOnly" class="pill-btn" title="纯音频模式 (A)">仅音频</button>
+          <button id="btnLoop" class="icon-btn loop-btn hide-in-live hide-in-mini" type="button" role="switch" aria-checked="false" aria-label="单集循环" title="单集循环：关 (O / Shift+L)">
+            <svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4zm-4-2V9h-1l-2 1v1h1.5v4H13z"/></svg>
+          </button>
           <button id="btnAutoPlay" class="pill-btn hud-switch-btn active hide-in-live hide-in-mini" type="button" role="switch" aria-checked="true" title="自动连播：开（优先分P / 合集，再连播相关推荐）">
             <span class="ui-switch-track"><span class="ui-switch-thumb"></span></span>
             <span>连播</span>

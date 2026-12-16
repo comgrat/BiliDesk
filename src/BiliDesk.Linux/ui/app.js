@@ -24,7 +24,7 @@ let settings = { themeMode: 0, blockedAuthors: [], blockedKeywords: [], preferre
   defaultVolume: 0.85, defaultMuted: false, defaultPlaybackRate: 1,
   danmakuEnabled: true, advancedDanmakuEnabled: true, danmakuScale: 1, danmakuSpeed: 1, danmakuOpacity: .85, danmakuAreaRatio: .65, danmakuStroke: 'heavy',
   subtitleEnabled: true, subtitleScale: 1, subtitleBgOpacity: .62,
-  autoPlayNext: true, autoPlayCountdownSeconds: 5,
+  autoPlayNext: true, loopSingle: false, autoPlayCountdownSeconds: 5,
   panelPlacementComments: 'side', panelPlacementDescription: 'bottom',
   panelPlacementRelated: 'side', panelPlacementDanmaku: 'side', panelPlacementPlaylist: 'side' }
 let route = {}
@@ -741,7 +741,7 @@ function applyAppearance() {
 systemLight.onchange = applyAppearance
 
 const placementKeys = ['panelPlacementComments', 'panelPlacementDescription', 'panelPlacementRelated', 'panelPlacementDanmaku', 'panelPlacementPlaylist']
-const playbackSettingKeys = ['defaultVolume', 'defaultMuted', 'defaultPlaybackRate', 'danmakuEnabled', 'advancedDanmakuEnabled', 'danmakuOpacity', 'danmakuScale', 'danmakuSpeed', 'danmakuAreaRatio', 'danmakuStroke', 'subtitleEnabled', 'subtitleScale', 'subtitleBgOpacity', 'autoPlayNext', 'autoPlayCountdownSeconds']
+const playbackSettingKeys = ['defaultVolume', 'defaultMuted', 'defaultPlaybackRate', 'danmakuEnabled', 'advancedDanmakuEnabled', 'danmakuOpacity', 'danmakuScale', 'danmakuSpeed', 'danmakuAreaRatio', 'danmakuStroke', 'subtitleEnabled', 'subtitleScale', 'subtitleBgOpacity', 'autoPlayNext', 'loopSingle', 'autoPlayCountdownSeconds']
 
 function saveSettings(partial, { syncPlayer = true } = {}) {
   settings = { ...settings, ...partial }
@@ -785,6 +785,7 @@ function renderSettings() {
   $('#advancedDanmakuEnabled').checked = settings.advancedDanmakuEnabled !== false
   $('#subtitleEnabled').checked = settings.subtitleEnabled !== false
   $('#autoPlayNext').checked = settings.autoPlayNext !== false
+  $('#loopSingle').checked = Boolean(settings.loopSingle)
   for (const slider of $$('#preferences [type=range]')) {
     const val = settings[slider.id]
     slider.value = val ?? (slider.id === 'danmakuOpacity' ? 0.85 : slider.id === 'subtitleBgOpacity' ? 0.62 : 1)
@@ -823,6 +824,7 @@ $('#danmakuEnabled').onchange = e => saveSettings({ danmakuEnabled: e.target.che
 $('#advancedDanmakuEnabled').onchange = e => saveSettings({ advancedDanmakuEnabled: e.target.checked })
 $('#subtitleEnabled').onchange = e => saveSettings({ subtitleEnabled: e.target.checked })
 $('#autoPlayNext').onchange = e => saveSettings({ autoPlayNext: e.target.checked })
+$('#loopSingle').onchange = e => saveSettings({ loopSingle: e.target.checked })
 for (const slider of $$('#preferences [type=range]')) {
   slider.oninput = () => {
     output(slider)

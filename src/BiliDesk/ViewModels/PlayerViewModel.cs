@@ -981,6 +981,7 @@ public partial class PlayerViewModel : ObservableObject
         subtitleScale = Math.Round(Math.Clamp(settings.SubtitleScale, 0.7, 1.6), 1),
         subtitleBgOpacity = Math.Round(Math.Clamp(settings.SubtitleBgOpacity, 0.0, 0.95), 2),
         autoPlayNext = settings.AutoPlayNext,
+        loopSingle = settings.LoopSingle,
         autoPlayCountdownSeconds = settings.AutoPlayCountdownSeconds
     };
 
@@ -1799,6 +1800,11 @@ public partial class PlayerViewModel : ObservableObject
         if (root.TryGetProperty("danmakuStroke", out var dst) && dst.ValueKind == JsonValueKind.String)
         {
             settings.DanmakuStroke = dst.GetString() ?? "heavy";
+            changed = true;
+        }
+        if (root.TryGetProperty("loopSingle", out var ls) && ls.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        {
+            settings.LoopSingle = ls.GetBoolean();
             changed = true;
         }
         if (root.TryGetProperty("autoPlayNext", out var ap) && ap.ValueKind is JsonValueKind.True or JsonValueKind.False)

@@ -119,7 +119,7 @@ function portrait(ctx, url) {
 }
 
 const keyboard = new Set([
-  'Space', 'KeyK', 'KeyM', 'KeyD', 'KeyC', 'KeyI', 'KeyT', 'KeyF', 'KeyP', 'Escape',
+  'Space', 'KeyK', 'KeyM', 'KeyD', 'KeyC', 'KeyI', 'KeyO', 'KeyT', 'KeyF', 'KeyP', 'Escape',
   'ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'F12',
   'KeyQ', 'KeyW', 'KeyE', 'KeyA', 'KeyL', 'KeyS', 'KeyG', 'KeyR',
   'BracketLeft', 'BracketRight', 'Slash', 'Comma', 'Period', 'KeyN'
@@ -865,6 +865,7 @@ class WatchSession {
       subtitleScale: typeof s.subtitleScale === 'number' && Number.isFinite(s.subtitleScale) ? s.subtitleScale : 1,
       subtitleBgOpacity: typeof s.subtitleBgOpacity === 'number' && Number.isFinite(s.subtitleBgOpacity) ? s.subtitleBgOpacity : 0.62,
       autoPlayNext: s.autoPlayNext !== false,
+      loopSingle: Boolean(s.loopSingle),
       autoPlayCountdownSeconds: s.autoPlayCountdownSeconds ?? 5
     };
   }
@@ -1083,6 +1084,7 @@ class WatchSession {
           subtitleEnabled: 'subtitleEnabled',
           subtitleScale: 'subtitleScale',
           subtitleBgOpacity: 'subtitleBgOpacity',
+          loopSingle: 'loopSingle',
           autoPlayNext: 'autoPlayNext'
         };
         const patch = {};

@@ -86,6 +86,7 @@
   const btnCloseStats = document.getElementById("btnCloseStats");
 
   const btnAudioOnly = document.getElementById("btnAudioOnly");
+  const btnLoop = document.getElementById("btnLoop");
   const btnAutoPlay = document.getElementById("btnAutoPlay");
   const btnSpeed = document.getElementById("btnSpeed");
   const speedMenu = document.getElementById("speedMenu");
@@ -122,6 +123,7 @@
   let audioOnlyMode = false;
   let isLiveMode = false;
   let autoPlayNext = true;
+  let loopSingle = false;
   let autoPlayCountdownSeconds = 5;
   let lastNonZeroVolume = 0.85;
   let relatedItems = [];
@@ -223,8 +225,8 @@
     const w = stage.clientWidth;
     if (w <= 0) return;
     const episodes = !btnPrevEp.classList.contains("hidden");
-    const subReserve = isLiveMode ? 0 : 56;
-    // Reserve space for hour-long timestamps, subtitle pill, a 1.25x speed label and
+    const subReserve = isLiveMode ? 0 : 94;
+    // Reserve space for hour-long timestamps, subtitle + loop buttons, a 1.25x speed label and
     // different system fonts on the two desktop hosts.
     const isCompact = w < (episodes ? 914 : 834) + subReserve;
     const isUltraCompact = w < (episodes ? 716 : 650) + subReserve;
@@ -3153,16 +3155,45 @@
     });
   }
 
+  function syncLoopUI() {
+    if (btnLoop) {
+      btnLoop.classList.toggle("active", loopSingle);
+      btnLoop.setAttribute("aria-checked", String(loopSingle));
+      btnLoop.title = loopSingle
+        ? "单集循环：开（播完自动从头重播，O / Shift+L）"
+        : "单集循环：关 (O / Shift+L)";
+    }
+    syncAutoPlayUI();
+  }
+
   function syncAutoPlayUI() {
     if (btnAutoPlay) {
-      btnAutoPlay.classList.toggle("active", autoPlayNext);
-      btnAutoPlay.setAttribute("aria-checked", String(autoPlayNext));
-      btnAutoPlay.title = autoPlayNext
-        ? "自动连播：开（优先分P / 合集，再连播相关推荐）"
-        : "自动连播：关（点击开启）";
+      btnAutoPlay.classList.toggle("active", autoPlayNext && !loopSingle);
+      btnAutoPlay.classList.toggle("overridden", autoPlayNext && loopSingle);
+      btnAutoPlay.setAttribute("aria-checked", String(autoPlayNext && !loopSingle));
+      btnAutoPlay.title = loopSingle
+        ? "自动连播（当前已开启单集循环，点击将改为自动连播）"
+        : autoPlayNext
+          ? "自动连播：开（优先分P / 合集，再连播相关推荐）"
+          : "自动连播：关（点击开启）";
     }
     if (endAutoPlayToggle) {
       endAutoPlayToggle.checked = autoPlayNext;
+    }
+  }
+
+  function setLoopSingle(enabled, { persist = true, showToast = false } = {}) {
+    loopSingle = Boolean(enabled);
+    try { localStorage.setItem("bilidesk_loop_single", loopSingle ? "1" : "0"); } catch {}
+    syncLoopUI();
+    if (persist) {
+      queueSettingsPersist({ loopSingle }, true);
+    }
+    if (showToast) {
+      showOsd(loopSingle ? "单集循环：开" : "单集循环：关");
+    }
+    if (loopSingle && endOverlayVisible && !isLiveMode) {
+      replayCurrentVideo();
     }
   }
 
@@ -3363,6 +3394,14 @@
         if (endCountdownTimer && !endCountdownCancelledByUser && s.autoPlayNext !== false) startEndCountdown();
       }
     }
+    if (typeof s.loopSingle === "boolean") {
+      loopSingle = s.loopSingle;
+      try { localStorage.setItem("bilidesk_loop_single", loopSingle ? "1" : "0"); } catch {}
+      syncLoopUI();
+    } else if (isInitialLoad) {
+      loopSingle = localStorage.getItem("bilidesk_loop_single") === "1";
+      syncLoopUI();
+    }
     if (typeof s.autoPlayNext === "boolean") {
       if (!autoPlayNext && s.autoPlayNext) endCountdownCancelledByUser = false;
       autoPlayNext = s.autoPlayNext;
@@ -3417,12 +3456,12 @@
     }
   }
 
-  function replayCurrentVideo() {
+  function replayCurrentVideo({ keepHudHidden = false } = {}) {
     hideEndOverlay();
     dmEngine.reset(0);
     try { video.currentTime = 0; } catch {}
     video.play().catch(() => {});
-    wakeHud();
+    if (!keepHudHidden) wakeHud();
   }
 
   function startEndCountdown() {
@@ -3725,6 +3764,10 @@
   });
   video.addEventListener("ended", () => {
     cancelHolds();
+    if (!isLiveMode && loopSingle) {
+      replayCurrentVideo({ keepHudHidden: true });
+      return;
+    }
     wakeHud();
     if (!isLiveMode) {
       showEndOverlay();
@@ -4074,8 +4117,20 @@
     showOsd(audioOnlyMode ? "已切换至纯音频模式" : "已恢复视频画面");
   });
 
+  if (btnLoop) {
+    btnLoop.addEventListener("click", () => {
+      setLoopSingle(!loopSingle, { persist: true, showToast: true });
+    });
+  }
+
   if (btnAutoPlay) {
     btnAutoPlay.addEventListener("click", () => {
+      if (loopSingle) {
+        setLoopSingle(false, { persist: true, showToast: false });
+        setAutoPlayNext(true, { persist: true, showToast: false });
+        showOsd("已关闭单集循环 · 自动连播：开");
+        return;
+      }
       setAutoPlayNext(!autoPlayNext, { persist: true, showToast: true });
     });
   }
@@ -4283,6 +4338,10 @@
       case "Shift+Period": stepSpeed(1); break;
       case "KeyA": btnAudioOnly.click(); break;
       case "KeyL": if (!isLiveMode) btnAutoPlay.click(); break;
+      case "KeyO":
+      case "Shift+KeyL":
+        if (!isLiveMode) setLoopSingle(!loopSingle, { persist: true, showToast: true });
+        break;
       case "KeyR":
         cancelHolds();
         if (isLiveMode) postToHost("reloadLive");

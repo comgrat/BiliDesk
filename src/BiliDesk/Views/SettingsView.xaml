@@ -62,6 +62,11 @@
                     <CheckBox Style="{StaticResource ToggleSwitchStyle}"
                               Content="播完自动连播（优先分P / 合集内连播，再连播相关推荐）"
                               IsChecked="{Binding AutoPlayNext}"
+                              Margin="0,0,0,10" />
+
+                    <CheckBox Style="{StaticResource ToggleSwitchStyle}"
+                              Content="单集循环（播完自动从头重播当前视频 / 分P，快捷键 O / Shift+L）"
+                              IsChecked="{Binding LoopSingle}"
                               Margin="0,0,0,14" />
 
                     <Grid Margin="0,0,0,10">

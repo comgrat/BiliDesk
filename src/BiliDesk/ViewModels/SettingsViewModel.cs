@@ -32,6 +32,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private double _subtitleScale;
     [ObservableProperty] private double _subtitleBgOpacity;
     [ObservableProperty] private bool _autoPlayNext;
+    [ObservableProperty] private bool _loopSingle;
     [ObservableProperty] private int _autoPlayCountdownSeconds;
     [ObservableProperty] private string _panelPlacementComments = "side";
     [ObservableProperty] private string _panelPlacementDescription = "bottom";
@@ -85,6 +86,7 @@ public partial class SettingsViewModel : ObservableObject
         _subtitleScale = Math.Clamp(settings.SubtitleScale, 0.7, 1.6);
         _subtitleBgOpacity = Math.Clamp(settings.SubtitleBgOpacity, 0.0, 0.95);
         _autoPlayNext = settings.AutoPlayNext;
+        _loopSingle = settings.LoopSingle;
         _autoPlayCountdownSeconds = settings.AutoPlayCountdownSeconds;
         _panelPlacementComments = AppSettings.NormalizePlacement(settings.PanelPlacementComments, "side");
         _panelPlacementDescription = AppSettings.NormalizePlacement(settings.PanelPlacementDescription, "bottom");
@@ -124,6 +126,7 @@ public partial class SettingsViewModel : ObservableObject
             SubtitleScale = Math.Clamp(_settings.SubtitleScale, 0.7, 1.6);
             SubtitleBgOpacity = Math.Clamp(_settings.SubtitleBgOpacity, 0.0, 0.95);
             AutoPlayNext = _settings.AutoPlayNext;
+            LoopSingle = _settings.LoopSingle;
             AutoPlayCountdownSeconds = _settings.AutoPlayCountdownSeconds;
         }
         finally
@@ -208,6 +211,14 @@ public partial class SettingsViewModel : ObservableObject
     {
         if (_isSyncing) return;
         _settings.AutoPlayNext = value;
+        _store.SaveSettings(_settings);
+        _onPlaybackSettingsChanged?.Invoke();
+    }
+
+    partial void OnLoopSingleChanged(bool value)
+    {
+        if (_isSyncing) return;
+        _settings.LoopSingle = value;
         _store.SaveSettings(_settings);
         _onPlaybackSettingsChanged?.Invoke();
     }

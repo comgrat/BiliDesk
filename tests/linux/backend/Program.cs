@@ -22,6 +22,7 @@ JsonElement Json(object? value) => JsonSerializer.SerializeToElement(value, json
 var defaults = Json(new AppSettings());
 Check(defaults.GetProperty("defaultVolume").GetDouble() == 0.85, "default volume");
 Check(defaults.GetProperty("autoPlayCountdownSeconds").GetInt32() == 5, "default autoplay countdown");
+Check(!defaults.GetProperty("loopSingle").GetBoolean(), "default loopSingle false");
 Check(defaults.GetProperty("advancedDanmakuEnabled").GetBoolean(), "default advanced danmaku enabled");
 Check(defaults.GetProperty("subtitleEnabled").GetBoolean(), "default subtitle enabled");
 Check(Math.Abs(defaults.GetProperty("subtitleScale").GetDouble() - 1.0) < 0.001, "default subtitle scale");
