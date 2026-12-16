@@ -228,7 +228,7 @@
     // different system fonts on the two desktop hosts.
     const isCompact = w < (episodes ? 914 : 834) + subReserve;
     const isUltraCompact = w < (episodes ? 716 : 650) + subReserve;
-    const isNarrowFullscreen = isFullscreenMode && w < (episodes ? 1110 : 1040) + subReserve;
+    const isNarrowFullscreen = isFullscreenMode && w < (episodes ? 1110 : 1040);
     stage.classList.toggle("compact-controls", isCompact);
     stage.classList.toggle("ultra-compact-controls", isUltraCompact);
     stage.classList.toggle("narrow-fullscreen", isNarrowFullscreen);
@@ -2950,8 +2950,9 @@
       cachedDecodeStatus = "跟随浏览器/显卡默认硬解";
       return;
     }
-    const ct = activeStreamMeta.codecs
-      ? `${activeStreamMeta.mimeType || "video/mp4"}; codecs="${activeStreamMeta.codecs}"`
+    const rawVideoCodec = (activeStreamMeta.codecs || "").split(",")[0].trim();
+    const ct = rawVideoCodec
+      ? `${activeStreamMeta.mimeType || "video/mp4"}; codecs="${rawVideoCodec}"`
       : (activeStreamMeta.mimeType || "video/mp4");
     try {
       const info = await navigator.mediaCapabilities.decodingInfo({
